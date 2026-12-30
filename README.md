@@ -17,6 +17,12 @@ It is plain HTML, CSS and JavaScript with no build step, made for GitHub Pages.
 
 Start a **Mock Draft** and the app plays the other managers. Start a **Real Draft** and you log each pick as it happens. Either one ends with a graded report.
 
+## How it looks
+
+The app wears the colours of the player you are looking at, and sets his name as wide as the screen, like the plate on a jersey. The 32 club colour pairs are in `app/clubs.js`, each adjusted so text stays readable. White is for names and odds, green for value, blue for the bench, and yellow for the clock and what to tap next.
+
+The typefaces are [Anybody](https://github.com/Etcetera-Type-Co/Anybody) and [Mona Sans](https://github.com/github/mona-sans), both under the SIL Open Font License, which is included in `app/fonts`.
+
 ## Put it on your phone
 
 1. In the repository on GitHub, open **Settings, Pages** and set **Source** to **GitHub Actions**.

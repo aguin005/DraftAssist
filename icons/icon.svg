@@ -1,12 +1,13 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <defs>
-    <linearGradient id="g" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#4fd800"/><stop offset="1" stop-color="#c4ff2e"/></linearGradient>
+    <radialGradient id="l" cx="1" cy="0" r="1"><stop offset="0" stop-color="#ff7a45"/><stop offset=".62" stop-color="#ff7a45" stop-opacity="0"/></radialGradient>
+    <linearGradient id="n" x1="0" y1="0" x2="0" y2="1"><stop offset=".3" stop-color="#0a4f7d"/><stop offset="1" stop-color="#072037"/></linearGradient>
   </defs>
-  <rect width="512" height="512" fill="#000"/>
-  <circle cx="256" cy="256" r="158" fill="none" stroke="#c4ff2e" stroke-opacity=".2" stroke-width="44"/>
-  <path d="M256 98a158 158 0 1 1-150.300 109.200" fill="none" stroke="url(#g)" stroke-width="44" stroke-linecap="round"/>
+  <rect width="512" height="512" fill="url(#n)"/><rect width="512" height="512" fill="url(#l)"/>
+  <circle cx="256" cy="256" r="150" fill="none" stroke="#fff" stroke-opacity=".2" stroke-width="46"/>
+  <path d="M256 106a150 150 0 1 1-142.700 103.700" fill="none" stroke="#ffdd2d" stroke-width="46" stroke-linecap="round"/>
   <g transform="rotate(-45 256 256)">
-    <path d="M160 256c26-44 60-60 96-60s70 16 96 60c-26 44-60 60-96 60s-70-16-96-60Z" fill="#fff"/>
-    <path d="M214 256h84M232 241v30M256 241v30M280 241v30" stroke="#000" stroke-width="10" stroke-linecap="round"/>
+    <path d="M166 256c24-42 57-57 90-57s66 15 90 57c-24 42-57 57-90 57s-66-15-90-57Z" fill="#fff"/>
+    <path d="M216 256h80M233 242v28M256 242v28M279 242v28" stroke="#072037" stroke-width="10" stroke-linecap="round"/>
   </g>
 </svg>
