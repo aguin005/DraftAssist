@@ -1,0 +1,131 @@
+// node --test "tests/*.test.js"
+const test = require('node:test'), assert = require('node:assert'), fs = require('fs'), path = require('path');
+const DA = require('../app/engine.js');
+// A fixed snapshot, so a change in the news never breaks these. The last test uses today's numbers.
+const read = f => JSON.parse(fs.readFileSync(path.join(__dirname, f)));
+const data = read('players.fixture.json');
+DA.load(data);
+
+const LINEUP = { QB: 1, RB: 2, WR: 2, TE: 1, FLEX: 1, SF: 0, K: 1, DEF: 1, BN: 6 };
+const fresh = (rules = {}) => { DA.wipe(); DA.seed(7); DA.change({ ...rules, lineup: { ...LINEUP, ...rules.lineup } }); };
+function play() {
+  DA.start('mock');
+  for (let i = 0; i < 80 && !DA.done(); i++) DA.myTurn() ? DA.pick(DA.advise(1)[0].p.id) : DA.skip();
+}
+const names = list => list.map(p => p.name);
+
+const LEAGUES = {
+  '12 teams, PPR': {}, '8 teams, first pick, standard': { teams: 8, slot: 1, ppr: 0 }, '14 teams, last pick, half PPR': { teams: 14, slot: 14, ppr: 0.5 },
+  'superflex, 6 point passing': { slot: 3, passTd: 6, lineup: { SF: 1 } }, 'two quarterbacks, tight end bonus': { teams: 10, slot: 9, tePrem: 0.5, lineup: { QB: 2, BN: 5 } },
+  'no kicker or defense, three receivers': { lineup: { WR: 3, FLEX: 2, K: 0, DEF: 0 } }, 'no tight end spot': { lineup: { TE: 0, FLEX: 2 } }
+};
+for (const [name, rules] of Object.entries(LEAGUES)) test('full draft: ' + name, () => {
+  fresh(rules); play();
+  assert.ok(DA.done());
+  assert.equal(DA.made().length, DA.total());
+  assert.equal(new Set(DA.made()).size, DA.total(), 'nobody is drafted twice');
+  for (let t = 1; t <= DA.teams; t++) {
+    const st = DA.stats(t);
+    assert.equal(st.mine.length, DA.rounds());
+    assert.equal(st.starters, st.spots, DA.manager(t) + ' has a hole in the lineup');
+  }
+  const r = DA.report();
+  assert.equal(r.picks.length, DA.rounds());
+  assert.ok(Number.isFinite(r.rings.value) && r.rings.value > 0.8, 'value ' + r.rings.value);
+  assert.ok(!/undefined|NaN/.test(JSON.stringify(r)));
+  assert.equal(DA.history.length, 1);
+  DA.undo(); assert.equal(DA.history.length, 0, 'undo takes the report back');
+});
+
+test('kickers and defenses wait for the last rounds', () => {
+  fresh(); play();
+  for (const x of DA.picksOf(DA.slot)) if (['K', 'DEF'].includes(x.p.pos)) assert.ok(DA.round(x.n) >= DA.rounds() - 1);
+});
+
+test('scoring moves the right positions', () => {
+  fresh(); const at = n => DA.players.find(p => p.name === n).rank;
+  // Six points for passing scores helps the quarterbacks who throw the most of them, not the runners.
+  const qbs = DA.players.filter(p => p.pos === 'QB' && p.stat && p.stat[0] > 9).slice(0, 14).sort((a, b) => b.stat[3] / b.stat[0] - a.stat[3] / a.stat[0]);
+  const qb = DA.players.filter(p => p.pos === 'QB').slice(0, 5).map(p => p.name), te = DA.players.find(p => p.pos === 'TE').name;
+  const avg = () => qb.reduce((a, n) => a + at(n), 0) / 5, most = qbs[0].name, least = qbs[qbs.length - 1].name, m0 = at(most), l0 = at(least), te0 = at(te), qb4 = avg();
+  DA.change({ passTd: 6 }); assert.ok(at(most) < m0, most + ' rises'); assert.ok(at(least) > l0, least + ' falls');
+  DA.change({ passTd: 4, tePrem: 1 }); assert.ok(at(te) <= te0, 'tight end bonus lifts the top tight end');
+  DA.change({ tePrem: 0, lineup: { SF: 1 } }); assert.ok(avg() < qb4 - 15, 'superflex lifts quarterbacks a lot');
+});
+
+test('targets rise and avoided players disappear', () => {
+  fresh(); DA.start('real');
+  const list = DA.advise(6), a = list[0].p, t = list[3].p;
+  DA.mark(a.id, 'a'); assert.ok(!DA.advise(6).some(x => x.p.id === a.id));
+  assert.ok(!DA.plan().some(r => r.options.some(o => o.p.id === a.id)));
+  const before = DA.advise(6).findIndex(x => x.p.id === t.id); DA.mark(t.id, 't');
+  assert.ok(DA.advise(6).findIndex(x => x.p.id === t.id) <= before);
+  DA.mark(a.id, 'a'); assert.equal(DA.marks[a.id], undefined, 'the same mark twice clears it');
+});
+
+test('keepers fill their round and leave the board', () => {
+  fresh({ slot: 6 }); const [x, y] = [DA.players[4], DA.players[20]];
+  DA.keep(x.id, 6, 5); DA.keep(y.id, 1, 1); DA.start('mock');
+  assert.equal(DA.current(), 2, 'the first pick is a keeper');
+  assert.ok(!DA.available().includes(DA.byId[x.id]));
+  assert.ok(!DA.myPicks().includes(DA.pickNo(6, 5)));
+  for (let i = 0; i < 80 && !DA.done(); i++) DA.myTurn() ? DA.pick(DA.advise(1)[0].p.id) : DA.skip();
+  assert.equal(DA.made().length, DA.total() - 2);
+  assert.equal(DA.stats().mine.length, DA.rounds());
+  assert.equal(DA.picksOf(6).find(p => p.kept).p.id, x.id);
+});
+
+test('odds fall with every pick and react to what rivals need', () => {
+  fresh({ slot: 1 }); DA.start('real');
+  const p = DA.players.find(q => q.cost > 15);
+  let last = 1; for (let n = 2; n < 60; n++) { const v = DA.lasts(p, n); assert.ok(v <= last + 1e-9 && v >= 0); last = v; }
+  // Everyone after you already has a quarterback: quarterbacks should last longer than when nobody does.
+  const qbs = DA.available().filter(q => q.pos === 'QB'), rest = DA.available().filter(q => q.pos !== 'QB').sort((a, b) => a.cost - b.cost);
+  const run = first => { DA.start('real'); for (let i = 0; i < 24; i++) DA.pick((first(DA.teamAt(DA.current()), DA.round(DA.current())) ? qbs : rest).find(q => !DA.taken().has(q.id)).id); const q = DA.byId[DA.available().filter(z => z.pos === 'QB' && z.cost > 26)[0].id]; return [q, DA.lasts(q, 48)]; };
+  const [q1, full] = run((t, r) => t !== 1 && r === 1);
+  DA.start('real'); for (let i = 0; i < 24; i++) DA.pick(rest.concat(qbs).find(q => !DA.taken().has(q.id) && q.id !== q1.id).id);
+  assert.ok(full > DA.lasts(q1, 48), `${full} against ${DA.lasts(q1, 48)}`);
+});
+
+test('alerts: runs, tiers and targets', () => {
+  fresh({ slot: 12 }); DA.start('real');
+  const wr = DA.players.filter(p => p.pos === 'WR').slice(0, 8);
+  wr.forEach(p => DA.pick(p.id));
+  assert.ok(DA.alerts().some(a => a.kind === 'run' && a.pos === 'WR'));
+  const t = DA.available().sort((a, b) => a.cost - b.cost)[0]; DA.mark(t.id, 't');
+  assert.ok(DA.alerts().some(a => a.kind === 'target' && a.p.id === t.id));
+  let tier = false; fresh(); DA.start('mock');
+  while (!DA.done()) { tier = tier || DA.alerts().some(a => a.kind === 'tier'); DA.myTurn() ? DA.pick(DA.advise(1)[0].p.id) : DA.auto(); }
+  assert.ok(tier, 'a draft has at least one tier alert');
+});
+
+test('a finished report survives later rule changes', () => {
+  fresh({ slot: 2 }); play(); const was = JSON.stringify(DA.history[0]);
+  DA.change({ slot: 9, ppr: 0 }); assert.equal(JSON.stringify(DA.history[0]), was);
+  DA.start('mock', 5); assert.equal(DA.slot, 5); assert.equal(DA.history.length, 1);
+});
+
+test('price gaps compare your site with the others', () => {
+  fresh(); const g = DA.gaps();
+  assert.ok(g.length > 5);
+  for (const p of g) { assert.equal(p.gap, p.site - p.rest); assert.ok(p.gap >= 4); }
+  DA.change({ site: 'other' }); assert.equal(DA.gaps().length, 0, 'no gaps without a price list for your site');
+});
+
+test('logging: unlisted players, undo and changes during a draft', () => {
+  fresh({ slot: 4 }); DA.start('real');
+  DA.pick(DA.players[0].id); DA.pick(''); DA.pick(DA.players[0].id);
+  assert.equal(DA.made().length, 2, 'a drafted player cannot be drafted again');
+  assert.equal(DA.current(), 3); DA.undo(); assert.equal(DA.current(), 2);
+  DA.change({ slot: 2 }); assert.ok(DA.myTurn(), 'draft position can be corrected mid-draft');
+  DA.pick(DA.players[1].id); assert.equal(DA.stats().mine[0].p.id, DA.players[1].id);
+});
+
+test("today's numbers load and carry a full draft", () => {
+  DA.load(read('../data/players.json'));
+  for (const rules of [{}, { teams: 14, slot: 1, ppr: 0.5, lineup: { SF: 1 } }]) {
+    fresh(rules); play();
+    assert.ok(DA.done());
+    for (let t = 1; t <= DA.teams; t++) assert.equal(DA.stats(t).starters, DA.stats(t).spots);
+  }
+});

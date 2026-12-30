@@ -1,0 +1,541 @@
+// The app: Summary, Rounds, Players, Team and League, with Live opening over them during a draft.
+(() => {
+  const $ = q => document.querySelector(q);
+  const esc = t => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const nth = n => n + (n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
+  const stop = t => t.endsWith('.') ? t : t + '.';   // no double period after Jr.
+  const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
+  const day = d => d ? new Date(d.length === 10 ? d + 'T12:00' : d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '';
+  const calm = matchMedia('(prefers-reduced-motion: reduce)');
+  const CLUB = { ARI: 'Cardinals', ATL: 'Falcons', BAL: 'Ravens', BUF: 'Bills', CAR: 'Panthers', CHI: 'Bears', CIN: 'Bengals', CLE: 'Browns', DAL: 'Cowboys', DEN: 'Broncos', DET: 'Lions', GB: 'Packers', HOU: 'Texans', IND: 'Colts', JAX: 'Jaguars', KC: 'Chiefs', LAC: 'Chargers', LAR: 'Rams', LV: 'Raiders', MIA: 'Dolphins', MIN: 'Vikings', NE: 'Patriots', NO: 'Saints', NYG: 'Giants', NYJ: 'Jets', PHI: 'Eagles', PIT: 'Steelers', SEA: 'Seahawks', SF: '49ers', TB: 'Buccaneers', TEN: 'Titans', WAS: 'Commanders', FA: 'Free Agent' };
+  const ROLE = { QB: 'Quarterback', RB: 'Running Back', WR: 'Wide Receiver', TE: 'Tight End', K: 'Kicker', DEF: 'Defense' };
+  const SPOT = { FLEX: 'FLX', SF: 'SF', BN: 'BN' };
+  const club = p => CLUB[p.team] || p.team;
+  const brief = p => p.pos === 'DEF' ? 'Defense' : `${p.pos}, ${club(p)}`;
+  const full = p => p.pos === 'DEF' ? 'Defense' : `${ROLE[p.pos]}, ${club(p)}`;
+
+  const ICON = {
+    rings: '<g fill="none" stroke="currentColor" stroke-width="2.6"><circle cx="12" cy="12" r="9.4"/><circle cx="12" cy="12" r="5"/></g>',
+    days: '<path fill="currentColor" d="M6 3h12a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3Zm-1 6v9a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9H5Zm2.5 2.5h3v3h-3v-3Zm6 0h3v3h-3v-3Z"/>',
+    players: '<path fill="currentColor" d="M4 5.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3ZM8.5 6h12v2h-12V6ZM4 10.500a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3Zm4.5.5h12v2h-12v-2ZM4 15.500a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3Zm4.5.5h12v2h-12v-2Z"/>',
+    team: '<path fill="currentColor" d="M8.5 3c1 1.5 6 1.5 7 0l3.3 1.400c1 .4 1.7 1.2 2 2.200L22 11l-3.8 1.400L17.5 11v9.500h-11V11l-.7 1.400L2 11l1.2-4.400c.3-1 1-1.8 2-2.200L8.5 3Z"/>',
+    league: '<path fill="currentColor" d="M8.5 11a3.7 3.7 0 1 0 0-7.4 3.7 3.7 0 0 0 0 7.400Zm0 1.800c-3.7 0-7 1.9-7 4.6 0 1.3.9 2.1 2.2 2.100h9.600c1.3 0 2.2-.8 2.2-2.1 0-2.7-3.3-4.6-7-4.600ZM16.8 11.500a3 3 0 1 0-1.9-5.4 5.3 5.3 0 0 1-.5 4.400c.6.6 1.5 1 2.4 1Zm.2 1.500c-.6 0-1.2.1-1.8.2 1.5 1 2.4 2.5 2.4 4.2 0 .5-.1 1-.3 1.400h3.300c1.1 0 1.9-.7 1.9-1.8 0-2.3-2.7-4-5.5-4Z"/>',
+    undo: '<path fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" d="M9 14 4 9l5-5M4.5 9H14a5.5 5.5 0 0 1 0 11h-3"/>',
+    gear: '<g fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M4 7.500h8m6 0h2M4 16.500h2m6 0h8"/><circle cx="15" cy="7.5" r="2.6"/><circle cx="9" cy="16.5" r="2.6"/></g>',
+    close: '<path fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" d="m6 6 12 12M18 6 6 18"/>',
+    find: '<path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M16 16l4.5 4.500M11 17.500a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13Z"/>',
+    more: '<path fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" d="m8 4 8 8-8 8"/>',
+    shut: '<path fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" d="m5 9 7 7 7-7"/>',
+    up: '<path fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" d="M12 19V5m-6 6 6-6 6 6"/>',
+    down: '<path fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" d="M12 5v14m-6-6 6 6 6-6"/>',
+    check: '<path fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" d="m5 12.5 4.8 4.800L19 7.5"/>',
+    star: '<path fill="currentColor" d="m12 2.6 2.9 6 6.5.9-4.7 4.6 1.1 6.500L12 17.500l-5.8 3.1 1.1-6.500L2.6 9.500l6.5-.9 2.9-6Z"/>',
+    no: '<path fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM5.8 5.800l12.4 12.4"/>',
+    bell: '<path fill="currentColor" d="M12 2.500c-3.9 0-6.3 2.9-6.3 6.6 0 4.7-1.9 6-1.9 7.4 0 .7.5 1 1.3 1h13.800c.8 0 1.3-.3 1.3-1 0-1.4-1.9-2.7-1.9-7.4 0-3.7-2.4-6.6-6.3-6.600ZM9.3 19c.3 1.4 1.4 2.3 2.7 2.300s2.4-.9 2.7-2.300H9.300Z"/>',
+    plus: '<path fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" d="M12 5v14M5 12h14"/>'
+  };
+  const icon = (n, s = 22) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" aria-hidden="true">${ICON[n]}</svg>`;
+
+  // ---------- rings ----------
+  // Each hue has one meaning: pink starters, lime value, cyan bench, purple odds, yellow the clock.
+  const HUE = { pink: ['#e3003c', '#ff4a86'], lime: ['#4fd800', '#c4ff2e'], cyan: ['#00b9d6', '#1fffd1'], purple: ['#8a4dff', '#cfaeff'], yellow: ['#ffb300', '#fff04a'] };
+  const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+  const mix = (a, b, t) => { const x = rgb(a), y = rgb(b); return `rgb(${x.map((v, i) => Math.round(v + (y[i] - v) * t))})`; };
+  const last = {};
+  function arcs(list, size, w, gap) {
+    const c = size / 2, at = (r, a) => [c + r * Math.sin(a), c - r * Math.cos(a)].map(v => v.toFixed(2));
+    return list.map(([hue, v], i) => {
+      const r = c - w / 2 - i * (w + gap), [h0, h1] = HUE[hue], end = Math.min(v, 1.95) * 2 * Math.PI, steps = Math.max(1, Math.ceil(end / 0.13));
+      let s = `<circle cx="${c}" cy="${c}" r="${r}" fill="none" stroke="${h1}" stroke-opacity=".2" stroke-width="${w}"/>`;
+      if (v <= 0) return s;
+      const p0 = at(r, 0);
+      s += `<circle cx="${p0[0]}" cy="${p0[1]}" r="${w / 2}" fill="${h0}"/>`;
+      for (let k = 0; k < steps; k++) {
+        const a = end * k / steps, b = end * (k + 1) / steps, [x, y] = at(r, a), [x2, y2] = at(r, b + (k < steps - 1 ? 0.012 : 0));
+        s += `<path d="M${x} ${y}A${r} ${r} 0 0 1 ${x2} ${y2}" fill="none" stroke="${mix(h0, h1, k / steps)}" stroke-width="${w}"/>`;
+      }
+      const e = at(r, end), sh = at(r, end + w * 0.13 / r);
+      return s + (v > 0.88 ? `<circle cx="${sh[0]}" cy="${sh[1]}" r="${w / 2}" fill="#000" opacity=".34"/>` : '') + `<circle cx="${e[0]}" cy="${e[1]}" r="${w / 2}" fill="${h1}"/>`;
+    }).join('');
+  }
+  // key: remembers the last value so the ring moves from there when a pick changes it.
+  const rings = (key, list, size, w, gap = 2, label = '') => `<svg class="rings" data-key="${key}" data-r='${JSON.stringify(list)}' data-o="${size},${w},${gap}" viewBox="0 0 ${size} ${size}" width="${size}" height="${size}" role="img" aria-label="${esc(label)}"><g></g></svg>`;
+  function paintRings() {
+    const jobs = [...document.querySelectorAll('svg[data-key]')].map(el => {
+      const to = JSON.parse(el.dataset.r), o = el.dataset.o.split(',').map(Number), k = el.dataset.key;
+      const from = to.map(([h, v], i) => [h, k && last[k] && last[k][i] ? last[k][i][1] : 0]);
+      last[k] = to; el.removeAttribute('data-key');
+      return { g: el.firstChild, from, to, o };
+    });
+    const put = t => jobs.forEach(j => j.g.innerHTML = arcs(j.to.map(([h, v], i) => [h, j.from[i][1] + (v - j.from[i][1]) * t]), ...j.o));
+    if (calm.matches || !jobs.length) return put(1);
+    const t0 = performance.now(), D = 800;
+    const tick = n => { const x = Math.min(1, Math.max(0, n - t0) / D); put(1 - (1 - x) ** 3); if (x < 1) requestAnimationFrame(tick); };
+    requestAnimationFrame(tick);
+  }
+  // Small ring with the number inside, for lists.
+  const mini = (v, hue = 'purple', text = DA.pct(v), size = 46, w = 5) => {
+    const r = (size - w) / 2, c = 2 * Math.PI * r;
+    return `<svg viewBox="0 0 ${size} ${size}" width="${size}" height="${size}" role="img" aria-label="${esc(text)}"><g fill="none" stroke="${HUE[hue][1]}" stroke-width="${w}"><circle cx="${size / 2}" cy="${size / 2}" r="${r}" opacity=".22"/><circle cx="${size / 2}" cy="${size / 2}" r="${r}" stroke-linecap="round" stroke-dasharray="${Math.max(0.01, Math.min(1, v) * c)} ${c}" transform="rotate(-90 ${size / 2} ${size / 2})"/></g>${size < 40 ? '' : `<text x="50%" y="50%" dy=".36em" text-anchor="middle" fill="#fff" font-size="13" font-weight="600" style="font-family:var(--round)">${text}</text>`}</svg>`;
+  };
+  const trio = s => [['pink', s.starters / s.spots], ['lime', s.value], ['cyan', s.seats ? s.bench / s.seats : 0]];
+  const trioText = s => `Starters ${s.starters} of ${s.spots}, value ${Math.round(s.value * 100)} percent, bench ${s.bench} of ${s.seats}`;
+  const legend = s => `<dl><div><dt>Starters</dt><dd class="val pink">${s.starters}/${s.spots}</dd></div><div><dt>Value</dt><dd class="val lime">${Math.round(s.value * 100)}<small>%</small></dd></div><div><dt>Bench</dt><dd class="val cyan">${s.bench}/${s.seats}</dd></div></dl>`;
+
+  // ---------- pieces ----------
+  const ui = { tab: 'home', live: false, pos: 'All', list: 'ranks', q: '', round: 1, page: 0 };
+  const now = () => DA.current();
+  const active = () => !!DA.draft && !DA.done();
+  const mock = () => !!DA.draft && DA.draft.kind === 'mock';
+  const who = () => DA.manager(DA.teamAt(now()));
+  const code = n => `${DA.round(n)}.${String(DA.spot(n)).padStart(2, '0')}`;   // round 3, fifth pick reads 3.05
+  const site = () => DA.SITES[DA.rules.site];
+  const where = () => !DA.draft ? `${DA.season} Season` : DA.done() ? 'Draft complete' : `${mock() ? 'Mock, ' : ''}Round ${DA.round(now())}, Pick ${now()}`;
+  const nav = title => `<div class="nav"><div><p>${where()}</p><h1>${title}</h1></div>${DA.draft && DA.made().length ? `<button class="ic" id="undo" data-act="undo" aria-label="Undo last pick">${icon('undo')}</button>` : ''}<button class="ic" id="set" data-act="rules" aria-label="League rules">${icon('gear')}</button></div>`;
+  const tag = p => DA.marks[p.id] === 't' ? `<i class="tag lime" title="Target">${icon('star', 15)}</i>` : DA.marks[p.id] === 'a' ? `<i class="tag" title="Avoid">${icon('no', 15)}</i>` : '';
+  const row = (p, end = '', sub = brief(p), extra = '') => `<button class="row${DA.marks[p.id] === 'a' ? ' dim' : ''}" id="r${p.id}${extra}" data-act="player:${p.id}"><span class="pos">${p.pos}</span><span><b>${esc(p.name)}${tag(p)}</b><small>${sub}</small></span><span class="end">${end}</span></button>`;
+  const link = (id, act, title, sub, end = icon('more', 15), pos = '') => `<button class="row${pos ? '' : ' flat'}" id="${id}" data-act="${act}">${pos ? `<span class="pos">${pos}</span>` : ''}<span><b>${title}</b>${sub ? `<small>${sub}</small>` : ''}</span><span class="end dimtx">${end}</span></button>`;
+  const HUEOF = { target: 'lime', run: 'cyan', tier: 'yellow' };
+  const alertRow = (a, i) => `<button class="alert" data-act="${a.p ? 'player:' + a.p.id : 'only:' + a.pos}" id="al${i}"><span class="pos ${HUEOF[a.kind]}">${icon(a.kind === 'target' ? 'star' : 'bell')}</span><span><b>${esc(a.title)}</b><small>${stop(esc(a.text))}</small></span></button>`;
+  const alertCard = () => { const list = DA.alerts(); return list.length ? `<div class="card alerts" aria-live="polite">${list.map(alertRow).join('')}</div>` : ''; };
+  // The next thing to do, wherever you are in the season.
+  function action() {
+    if (!DA.draft) return `<div class="two"><button class="go" id="mock" data-act="new:mock">Mock Draft</button><button class="go alt" id="real" data-act="new:real">Real Draft</button></div>`;
+    if (DA.done()) return `<button class="go" id="report" data-act="report:${DA.draft.id}">See Draft Report</button>`;
+    if (DA.myTurn()) return `<button class="go" id="open" data-act="live">You Are Up</button>`;
+    if (mock()) return `<div class="two"><button class="go alt" id="open" data-act="live">Watch Live</button><button class="go" id="skip" data-act="skip">${DA.myNext() ? 'Skip to My Pick' : 'Finish Draft'}</button></div>`;
+    return `<button class="go" id="log" data-act="log">Log ${esc(who())}'s Pick</button>`;
+  }
+
+  // ---------- Summary ----------
+  function gradeRow(h) {
+    return `<button class="row" data-act="report:${h.id}" id="h${h.id}">${rings('h' + h.id, trio(h.rings), 46, 5.5, 1, trioText(h.rings))}<span><b>${h.kind === 'mock' ? 'Mock Draft' : 'Real Draft'}</b><small>${day(h.at)}, picked ${nth(h.slot)} of ${h.teams}</small></span><span class="end val">${h.grade}</span></button>`;
+  }
+  const gapEnd = p => `<span class="val lime" style="font-size:22px">+${p.gap}</span>`;
+  const near = () => DA.rules.site === 'ffc' ? 'FFC' : site();
+  // Say who the comparison comes from: only the experts until more sites open the new season.
+  const rest = () => Object.entries(DA.sources).some(([k, v]) => v.date && k !== 'experts' && k !== DA.rules.site) ? 'Others' : 'Experts';
+  const gapText = p => `${rest()} ${nth(p.rest)}, ${near()} ${nth(p.site)}`;
+  function gapNote() {
+    if (DA.rules.site === 'other') return 'Choose Sleeper, ESPN or Fantasy Football Calculator as your draft site to see who is priced too low there.';
+    if (!DA.sources[DA.rules.site] || !DA.sources[DA.rules.site].date) return `${site()} has no ${DA.season} prices yet. Gaps appear here as soon as it does.`;
+    return '';
+  }
+  function before() {
+    const r = DA.rules, plan = DA.plan().slice(0, 3), gaps = DA.gaps(3);
+    return `${r.set ? '' : `<div class="card"><h3>Set Up Your League</h3><p class="sub" style="margin-bottom:14px">Teams, scoring and lineup shape every ranking and suggestion.</p><button class="go" id="first" data-act="rules">Set Rules</button></div>`}
+      <div class="card"><h3>Your Draft<span class="sub">${DA.format()}</span></h3><div class="rc"><button data-act="rules" id="slotring" aria-label="Draft position ${r.slot} of ${r.teams}" class="dial">${rings('slot', [['yellow', r.slot / r.teams]], 104, 13, 2, '')}<span class="val">${r.slot}</span></button><div><p class="ttl" style="margin:0 0 4px">Picking ${nth(r.slot)} of ${r.teams}</p><p class="sub">First picks at ${DA.myPicks().slice(0, 3).join(', ')}</p></div></div><div style="margin-top:16px">${action()}</div></div>
+      <h2>Your First Rounds</h2><div class="list">${plan.map(x => x.options[0] ? row(x.options[0].p, mini(x.options[0].chance), `Round ${x.round}, pick ${x.n}`, 'f') : '').join('')}${link('seerounds', 'tab:rounds', '<span class="lime">See All Rounds</span>', '')}</div>
+      <h2>Price Gaps</h2><div class="list">${gaps.map(p => row(p, gapEnd(p), gapText(p), 'g')).join('')}${gapNote() ? `<p class="kv sub">${gapNote()}</p>` : link('seegaps', 'gaps', '<span class="lime">See All Price Gaps</span>', '')}</div>
+      ${history()}${updated()}`;
+  }
+  const history = () => DA.history.length ? `<h2>Past Drafts</h2><div class="list">${DA.history.slice(0, 3).map(gradeRow).join('')}${DA.history.length > 3 ? link('allpast', 'past', '<span class="lime">See All and Compare</span>', '') : ''}</div>` : '';
+  const updated = () => `<button class="foot" id="src" data-act="sources">Rankings updated ${day(DA.built)}</button>`;
+  // Every pick from here to your second pick from now, with yours standing tall.
+  function clock() {
+    const n = now(), next = DA.myTurn() ? DA.myAfter() : DA.myNext();
+    if (!next) return '';
+    const to = Math.min(DA.total(), next + 4), from = Math.max(n + (DA.myTurn() ? 1 : 0), to - 27);
+    return `<div class="card"><h3>Next Pick</h3><p class="val yellow">${next}</p><p class="sub">${plural(DA.order().filter(x => x >= n && x < next).length, 'pick')} away</p><div class="bars" aria-hidden="true">${Array.from({ length: to - from + 1 }, (_, i) => { const me = DA.teamAt(from + i) === DA.slot; return `<i style="height:${me ? 100 : 30}%;${me ? 'background:var(--yellow)' : ''}"></i>`; }).join('')}</div></div>`;
+  }
+  function runs() {
+    const list = DA.recent(8).map(x => x.p).filter(Boolean), c = DA.counts(list), top = DA.SKILL.slice().sort((a, b) => c[b] - c[a])[0];
+    if (!list.length) return '';
+    return `<div class="card"><h3>Last ${plural(list.length, 'Pick')}</h3><p class="val cyan">${c[top]}<small> ${top}</small></p><div class="bars lab">${DA.SKILL.map(p => `<span><i style="height:${c[p] / Math.max(1, c[top]) * 46}px;${p === top ? 'background:var(--cyan)' : 'background:#48484a'}"></i>${p}</span>`).join('')}</div></div>`;
+  }
+  function trends() {
+    const n = now(), fall = DA.available().filter(p => DA.SKILL.includes(p.pos) && n - p.rank >= 3).slice(0, 2);
+    const early = DA.recent(DA.teams).filter(x => x.p && DA.SKILL.includes(x.p.pos) && x.p.rank - x.n >= 5).sort((a, b) => (b.p.rank - b.n) - (a.p.rank - a.n)).slice(0, 2);
+    const line = (p, up, v, t) => `<button class="row" data-act="player:${p.id}"><span class="pos ${up ? 'lime' : 'pink'}">${icon(up ? 'up' : 'down')}</span><span><b>${esc(p.name)}</b><small>${t}</small></span><span class="end val ${up ? 'lime' : 'pink'}" style="font-size:22px">${v}</span></button>`;
+    if (!fall.length && !early.length) return '';
+    return `<h2>Trends</h2><div class="list">${fall.map(p => line(p, 1, '+' + (n - p.rank), `Still here, ranked ${nth(p.rank)}`)).join('')}${early.map(x => line(x.p, 0, x.n - x.p.rank, `Went early to ${esc(DA.manager(DA.teamAt(x.n)))}`)).join('')}</div>`;
+  }
+  function pickCard() {
+    const tips = DA.advise(3);
+    if (!DA.myTurn()) {
+      const n = DA.untilMe(), left = DA.order().length - DA.made().length;
+      return `<div class="card"><h3>${DA.myNext() ? 'Your Next Pick' : 'Your Team Is Set'}</h3><p class="val yellow" style="font-size:44px">${n || left}<small> ${n ? (n === 1 ? 'pick' : 'picks') + ' away' : (left === 1 ? 'pick' : 'picks') + ' left'}</small></p><p class="sub" style="margin:4px 0 14px">${esc(who())} is picking now.</p>${action()}</div>
+        ${tips.length ? `<h2>Could Reach You</h2><div class="list">${tips.map(a => row(a.p, mini(a.chance))).join('')}</div>` : ''}`;
+    }
+    const [a, ...rest] = tips, p = a.p;
+    return `<div class="card"><h3><span class="yellow">Your Pick</span><span class="sub">${a.fills}</span></h3>
+      <button class="lead" id="lead" data-act="player:${p.id}"><span><b>${esc(p.name)}${tag(p)}</b><span class="sub">${brief(p)}, ranked ${nth(p.rank)}</span></span>${a.next ? mini(a.lasts, 'purple', DA.pct(a.lasts), 58, 7) : ''}</button>
+      <div class="two"><button class="go alt" id="open" data-act="live">Open Live</button><button class="go" id="draft" data-act="draft:${p.id}">Draft ${esc(p.last)}</button></div>
+      <p class="sub" style="margin-top:12px">${a.next ? `${DA.pct(a.lasts)} chance of lasting to pick ${a.next}.` : 'This is your last pick.'}${a.wait ? ' If you wait, expect ' + stop(esc(a.wait.name)) : ''}</p></div>
+      ${rest.length ? `<h2>Also Consider</h2><div class="list">${rest.map(x => row(x.p, x.next ? mini(x.lasts) : '')).join('')}${link('any', 'any', '<span class="lime">Someone Else</span>', '')}</div>` : ''}`;
+  }
+  const ringCard = () => { const s = DA.stats(); return `<button class="card" id="rc" data-act="tab:team"><span class="ttl">Team Rings${icon('more')}</span><span class="rc">${rings('sum', trio(s), 138, 17, 2, trioText(s))}${legend(s)}</span></button>`; };
+  const during = () => `${alertCard()}${ringCard()}${pickCard()}<div class="pair" style="margin-top:14px">${clock()}${runs()}</div>${trends()}`;
+  function after() {
+    const r = DA.report();
+    return `<div class="card"><h3>${mock() ? 'Mock Draft' : 'Your Draft'}<span class="sub">${nth(r.place)} of ${r.teams} teams</span></h3><div class="rc"><span class="dial">${rings('sum', trio(r.rings), 138, 17, 2, trioText(r.rings))}</span><div><p class="val" style="font-size:64px">${r.grade}</p><p class="sub">Strongest at ${r.strong.pos}, thinnest at ${r.thin.pos}</p></div></div><div style="margin-top:16px">${action()}</div></div>
+      <div class="card"><h3>Go Again</h3><div class="two"><button class="go" id="mock" data-act="new:mock">Mock Draft</button><button class="go alt" id="real" data-act="new:real">Real Draft</button></div></div>${history()}${updated()}`;
+  }
+  const home = () => nav('Summary') + (!DA.draft ? before() : DA.done() ? after() : during());
+
+  // ---------- Rounds ----------
+  let count = -1;
+  function roundsTab() {
+    const plan = DA.plan(6), mine = DA.picksOf(DA.slot);
+    const made = r => mine.find(x => DA.round(x.n) === r), ahead = r => plan.find(x => x.round === r);
+    const key = DA.made().length + ':' + DA.rounds();
+    if (key !== count) { count = key; const n = DA.myNext(); ui.round = n ? DA.round(n) : DA.rounds(); }
+    const strip = Array.from({ length: DA.rounds() }, (_, i) => {
+      const r = i + 1, a = ahead(r), m = made(r), v = m ? 1 : a && a.options[0] ? a.options[0].chance : 0;
+      return `<button id="rd${r}" data-act="round:${r}" ${r === ui.round ? 'aria-current="true"' : ''} aria-label="Round ${r}, ${m ? (m.p ? esc(m.p.name) : 'pick made') : 'odds ' + DA.pct(v)}"><span>${r}</span>${mini(v, m ? 'lime' : 'purple', '', 36, 6)}</button>`;
+    }).join('');
+    const slot = DA.draft ? '' : `<div class="card slot"><span><b>Draft Position</b><small>${DA.teams} teams, ${DA.format()}</small></span><span class="step"><button id="less" data-act="slot:-1" aria-label="Earlier position">&minus;</button><output>${DA.slot}</output><button id="more" data-act="slot:1" aria-label="Later position">+</button></span></div>`;
+    return `${nav('Rounds')}${slot}<div class="strip">${strip}</div>${roundDetail(made(ui.round), ahead(ui.round))}`;
+  }
+  function roundDetail(m, a) {
+    const foot = `<div style="margin-bottom:14px">${action()}</div>`;
+    if (m) {
+      const d = m.p && DA.SKILL.includes(m.p.pos) && !m.kept ? m.n - m.p.rank : null;
+      return `<div class="hero">${rings('hero', [['lime', 1]], 212, 25, 2, 'Pick made')}<div class="lime">${icon('check', 86)}</div></div>
+        <div class="name"><h2>${m.p ? esc(m.p.name) : 'Player Not Listed'}</h2><p class="sub">${m.kept ? `Your keeper in round ${DA.round(m.n)}` : `Drafted at pick ${m.n}`}</p></div>
+        ${m.p ? `<div class="list"><div class="kv"><span>Position</span><span>${m.p.pos} ${m.p.posRank}, ${club(m.p)}</span></div>${DA.SKILL.includes(m.p.pos) ? `<div class="kv"><span>Rank</span><span>${nth(m.p.rank)}</span></div>` : ''}${d === null ? '' : `<div class="kv"><span>Value</span><span class="${d < 0 ? 'pink' : 'lime'}">${d ? `${plural(Math.abs(d), 'pick')} ${d > 0 ? 'late' : 'early'}` : 'Right on rank'}</span></div>`}</div>` : ''}${foot}`;
+    }
+    if (!a || !a.options[0]) return `<p class="sub">No targets for this round.</p>${foot}`;
+    const live = active() && DA.myTurn() && a.n === now(), top = a.options[0], p = top.p, next = DA.myAfter(), odds = live ? 1 - (next ? DA.lasts(p, next) : 0) : top.chance;
+    return `<div class="hero">${rings('hero', [[live ? 'yellow' : 'purple', odds]], 212, 25, 2, `${DA.pct(odds)} chance`)}<div><b>${DA.pct(odds)}</b><span class="sub">${live ? 'odds of being' : 'to be there'}<br>${live ? `gone by pick ${next || DA.total()}` : `at pick ${a.n}`}</span></div></div>
+      <div class="name"><h2>${esc(p.name)}${tag(p)}</h2><p class="sub">${brief(p)}. ${a.fills}.</p></div>
+      ${live ? `<button class="go" id="draft" data-act="draft:${p.id}" style="margin-bottom:14px">Draft ${esc(p.last)}</button>` : foot}
+      ${chart(p, live ? next || DA.total() : a.n)}
+      ${a.options.length > 1 ? `<h2>${live ? 'Also Consider' : 'More Targets'}</h2><div class="list">${a.options.slice(1).map(o => row(o.p, mini(live && next ? DA.lasts(o.p, next) : o.chance))).join('')}</div>` : ''}`;
+  }
+  // How this player's odds fade from pick to pick.
+  function chart(p, n) {
+    const from = Math.max(now(), n - 14), to = Math.min(DA.total(), n + 10), xs = Array.from({ length: to - from + 1 }, (_, i) => from + i);
+    if (xs.length < 3) return '';
+    return `<div class="card"><h3>Odds by Pick<span class="val purple" style="font-size:20px">Pick ${n}</span></h3><div class="odds" role="img" aria-label="Odds fall from ${DA.pct(DA.lasts(p, from))} at pick ${from} to ${DA.pct(DA.lasts(p, to))} at pick ${to}">${xs.map(x => `<i class="${x === n ? 'me' : ''}" style="height:${DA.lasts(p, x) * 100}%"></i>`).join('')}</div><div class="ax"><span>Pick ${from}</span><span>Pick ${to}</span></div></div>`;
+  }
+
+  // ---------- Players ----------
+  const match = (p, q) => (p.name + ' ' + club(p) + ' ' + p.team).toLowerCase().includes(q);
+  const pills = pos => `<div class="pills">${['All', ...DA.POS].map(x => `<button id="p${x}" data-act="pos:${x}" aria-pressed="${x === pos}">${x}</button>`).join('')}</div>`;
+  const seg = (id, items, on) => `<div class="seg" role="group">${items.map(([v, t]) => `<button id="${id}-${v}" data-act="${id}:${v}" aria-pressed="${String(v) === String(on)}">${t}</button>`).join('')}</div>`;
+  const field = (id = '', v = '') => `<label class="find">${icon('find', 20)}<input class="q" ${id ? `id="${id}"` : ''} type="search" autocomplete="off" enterkeyhint="search" placeholder="Search" aria-label="Search players" value="${esc(v)}"></label>`;
+  function playersTab() {
+    const target = DA.myTurn() && DA.draft ? DA.myAfter() : DA.myNext(), ok = p => (ui.pos === 'All' || p.pos === ui.pos) && match(p, ui.q);
+    const ring = p => target ? mini(DA.lasts(p, target)) : '';
+    let body = '', note = target ? `Rings show the chance of lasting to pick ${target}.` : '';
+    if (ui.list === 'ranks') body = `<div class="list">${DA.available().filter(ok).slice(0, 60).map(p => row(p, ring(p), `${brief(p)}, ranked ${nth(p.rank)}`)).join('') || '<p class="kv sub">No available player matches.</p>'}</div>`;
+    if (ui.list === 'gaps') {
+      const list = DA.gaps(80).filter(ok), long = DA.sources.experts && DA.sources.experts.kind === 'long';
+      note = gapNote() || `Players who cost less on ${near()} than their rank elsewhere. The most valuable gaps come first.${long ? ` Expert ranks are long-term until the ${DA.season} list arrives, so young players can look cheaper than they are.` : ''}`;
+      body = gapNote() ? `<button class="go alt" data-act="rules">Change Draft Site</button>` : `<div class="list">${list.map(p => row(p, gapEnd(p), gapText(p))).join('') || '<p class="kv sub">No gaps for this position right now.</p>'}</div>`;
+    }
+    if (ui.list === 'mine') {
+      const pick = m => DA.players.filter(p => DA.marks[p.id] === m && ok(p)), gone = DA.taken(), line = p => row(p, gone.has(p.id) ? '<span class="sub">Taken</span>' : ring(p));
+      const t = pick('t'), a = pick('a');
+      note = 'Targets move up in every suggestion. Avoided players are never suggested.';
+      body = `<h2>Targets</h2><div class="list">${t.map(line).join('') || '<p class="kv sub">Open a player and tap Target.</p>'}</div><h2>Avoids</h2><div class="list">${a.map(line).join('') || '<p class="kv sub">Open a player and tap Avoid.</p>'}</div>`;
+    }
+    return `${nav('Players')}${seg('list', [['ranks', 'Rankings'], ['gaps', 'Price Gaps'], ['mine', 'My List']], ui.list)}${field('q', ui.q)}${pills(ui.pos)}${note ? `<p class="sub note">${note}</p>` : ''}${body}`;
+  }
+
+  // ---------- Team ----------
+  const medal = (on, a, b, text) => `<svg viewBox="0 0 100 100" aria-hidden="true"><path d="M50 4 89 27v46L50 96 11 73V27Z" fill="${on ? a : '#2c2c2e'}"/><path d="M50 4 89 27v46L50 50Z" fill="${on ? b : '#333336'}"/><path d="M50 4 11 27l39 23Z" fill="#fff" opacity="${on ? 0.35 : 0.05}"/><path d="M50 16 78.5 33v34L50 84 21.5 67V33Z" fill="${on ? '#141416' : '#232325'}"/><text x="50" y="59" text-anchor="middle" font-size="25" font-weight="700" fill="${on ? b : '#6e6e73'}" style="font-family:var(--round)">${text}</text></svg>`;
+  function teamTab() {
+    const s = DA.stats(), steal = s.mine.filter(x => x.p && !x.kept && DA.SKILL.includes(x.p.pos)).map(x => ({ ...x, d: x.n - x.p.rank })).sort((a, b) => b.d - a.d)[0], got = steal && steal.d > 0;
+    const line = x => { const name = x.slot === 'BN' && x.p ? x.p.pos : SPOT[x.slot] || x.slot; return x.p ? `<button class="row" data-act="player:${x.p.id}"><span class="pos">${name}</span><span><b>${esc(x.p.name)}</b><small>${brief(x.p)}</small></span><span class="end sub">${DA.SKILL.includes(x.p.pos) ? nth(x.p.rank) : ''}</span></button>` : `<div class="row"><span class="pos sub">${name}</span><span class="sub">Open</span><span></span></div>`; };
+    const n = s.mine.length, all = DA.rounds();
+    return `${nav('Team')}${DA.draft && DA.done() ? `<div style="margin-bottom:12px">${action()}</div>` : ''}<div class="card rc">${rings('team', trio(s), 150, 18, 2, trioText(s))}${legend(s)}</div>
+      <p class="sub note">Value compares your players' ranks with where you picked them. Over 100% means bargains.</p>
+      <h2>Starters</h2><div class="list">${s.roster.filter(x => x.slot !== 'BN').map(line).join('')}</div>
+      ${s.seats ? `<h2>Bench</h2><div class="list">${s.roster.filter(x => x.slot === 'BN').map(line).join('')}</div>` : ''}
+      <h2>Awards</h2><div class="card aw"><div>${medal(got, '#7bd800', '#c4ff2e', got ? '+' + steal.d : '+')}<b>Best Bargain</b><small>${got ? esc(steal.p.last) : 'Not yet'}</small></div>
+      <div>${medal(s.starters === s.spots, '#e3003c', '#ff6a9a', s.spots)}<b>Lineup Set</b><small>${s.starters} of ${s.spots}</small></div><div>${medal(n === all, '#00b9d6', '#1fffd1', all)}<b>Full Roster</b><small>${n} of ${all}</small></div></div>`;
+  }
+
+  // ---------- League ----------
+  const chips = list => list.length ? `Needs ${list.join(', ')}` : 'Lineup set, adding depth';
+  function needCard(r) {
+    const top = Math.max(1, ...DA.SKILL.map(p => r.count[p]));
+    return `<div class="card"><h3>Before Pick ${r.to}<span class="sub">${plural(r.teams, 'team')}</span></h3><div class="bars lab need">${DA.SKILL.map(p => `<span><b>${r.count[p]}</b><i style="height:${r.count[p] / top * 64}px;background:${r.count[p] === top ? 'var(--cyan)' : '#48484a'}"></i>${p}</span>`).join('')}</div><p class="sub" style="margin-top:10px">Teams that still need a starter at each position.</p></div>`;
+  }
+  function leagueTab() {
+    const T = Array.from({ length: DA.teams }, (_, i) => i + 1);
+    if (!DA.draft) return `${nav('League')}<p class="sub note">Name your rivals here. During a draft, this shows what each team still needs.</p><div class="list">${T.map(t => link('m' + t, 'team:' + t, esc(DA.manager(t)), `Pick ${DA.pickNo(t, 1)}, then ${DA.pickNo(t, 2)}`, icon('more', 15), t)).join('')}</div>`;
+    const r = active() ? DA.rivals() : null, all = T.map(t => ({ t, s: DA.stats(t) })).sort((a, b) => b.s.power - a.s.power || a.t - b.t), mean = all.reduce((a, x) => a + x.s.power, 0) / all.length || 1;
+    return `${nav('League')}${r && r.list.length ? `${needCard(r)}<h2>Picking Before You</h2><div class="list">${r.list.slice(0, 26).map(x => link('n' + x.n, 'team:' + x.t, esc(DA.manager(x.t)), chips(x.wants), `<span class="sub">${code(x.n)}</span>`, x.t)).join('')}</div>` : ''}
+      <h2>Standings</h2><p class="sub note">Team strength so far, where 100% is the league average.</p><div class="list">${all.map(({ t, s }) => {
+        const c = DA.counts(s.mine.map(x => x.p).filter(Boolean)), have = DA.POS.filter(p => c[p]).map(p => `${c[p]} ${p}`).join(', ');
+        return `<button class="row" id="m${t}" data-act="team:${t}">${rings('lg' + t, trio(s), 46, 5.5, 1, trioText(s))}<span><b>${esc(DA.manager(t))}</b><small>${have || 'No picks yet'}</small></span><span class="end val" style="font-size:22px">${s.power ? Math.round(s.power / mean * 100) + '<small>%</small>' : ''}</span></button>`;
+      }).join('')}</div>`;
+  }
+
+  // ---------- Live ----------
+  const liveTop = () => `<div class="head"><p class="big yellow"><b>${code(now())}</b><span>round ${DA.round(now())}<br>pick ${now()}</span></p><button class="ic" id="shut" data-act="shut" aria-label="Close Live">${icon('shut')}</button></div>`;
+  function liveUp() {
+    const tips = DA.advise(5), warn = DA.alerts()[0];
+    ui.page = Math.min(ui.page, tips.length - 1);
+    const p = tips[ui.page].p;
+    return `${liveTop()}${warn ? `<button class="banner" data-act="${warn.p ? 'player:' + warn.p.id : 'any'}"><span class="${HUEOF[warn.kind]}">${icon(warn.kind === 'target' ? 'star' : 'bell', 20)}</span><span><b>${esc(warn.title)}</b><small>${stop(esc(warn.text))}</small></span></button>` : ''}
+      <div class="swipe" tabindex="0" aria-label="Suggested players">${tips.map(a => `<section class="one"><div><h1>${esc(a.p.name)}</h1><p class="sub" style="font-size:19px;margin-top:6px">${full(a.p)}${DA.marks[a.p.id] === 't' ? '<span class="lime">, your target</span>' : ''}</p></div>
+        <p class="big pink"><b>${a.p.pos}${a.p.posRank}</b><span>${a.fills.replace('your ', 'your<br>').replace('depth ', 'depth<br>')}</span></p>
+        ${DA.SKILL.includes(a.p.pos) ? `<p class="big lime"><b>${a.p.rank}</b><span>${a.p.gap >= 4 ? `overall, ${a.p.gap} spots<br>cheaper on your site` : 'overall<br>rank'}</span></p>` : ''}
+        ${a.next ? `<p class="big purple"><b>${DA.pct(a.lasts)}</b><span>chance of lasting<br>to pick ${a.next}</span></p>` : ''}
+        <p class="sub">${a.wait ? 'If you wait, expect ' + stop(esc(a.wait.name)) : a.next ? '' : 'This is your last pick.'}</p></section>`).join('')}</div>
+      <div class="dots">${tips.map((a, i) => `<button data-act="page:${i}" id="dot${i}" aria-label="Suggestion ${i + 1}: ${esc(a.p.name)}" ${i === ui.page ? 'aria-current="true"' : ''}><i></i></button>`).join('')}</div>
+      <div class="ctl"><button id="lundo" data-act="undo" ${DA.made().length ? '' : 'disabled'}><span>${icon('undo')}</span>Undo</button>
+      <button class="main" id="ldraft" data-act="draft:${p.id}" aria-label="Draft ${esc(p.name)}"><span>${icon('check')}</span>Draft</button>
+      <button id="lany" data-act="any"><span>${icon('find')}</span>Other</button></div>`;
+  }
+  function liveHold() {
+    const n = DA.untilMe(), next = DA.myNext(), made = DA.order(), at = DA.made().length, left = next ? n : made.length - at;
+    const prev = made.slice(0, at).reduce((a, x, i) => DA.teamAt(x) === DA.slot ? i + 1 : a, 0), prior = DA.recent(1)[0], r = DA.rivals(), tips = DA.advise(2), warn = DA.alerts()[0];
+    const hot = tips[0] && r && r.teams && DA.round(now()) > 2 && DA.SKILL.includes(tips[0].p.pos) ? tips[0].p.pos : null;
+    return `${liveTop()}
+      <div class="hold"><div class="dial">${rings('dial', [['yellow', Math.max(0.02, 1 - left / Math.max(1, left + at - prev))]], 220, 23, 2, `${left} picks to go`)}<div><b>${left}</b><span class="sub">${left === 1 ? 'pick' : 'picks'} ${next ? 'until you' : 'left'}</span></div></div>
+      <div class="feed" aria-live="polite"><p>${next || !mock() ? `${esc(who())} is picking` : 'Your team is set'}</p><p class="sub">${prior ? `${esc(DA.manager(DA.teamAt(prior.n)))} took ${prior.p ? stop(esc(prior.p.name)) : 'a player not listed.'}` : 'First pick of the draft.'}</p></div>
+      <div style="width:100%">${warn ? `<div class="list" style="margin:0 0 10px">${alertRow(warn, 'l')}</div>` : hot ? `<p class="sub" style="text-align:center;margin:0 0 10px">${r.count[hot] || 'None'} of the ${plural(r.teams, 'team')} before you ${r.count[hot] === 1 ? 'needs' : 'need'} a ${hot}.</p>` : ''}${tips.length ? `<div class="list" style="margin:0">${tips.map(a => row(a.p, mini(a.chance), brief(a.p), 'l')).join('')}</div>` : ''}</div></div>
+      <div class="pad">${mock() ? `<button class="go" id="lskip" data-act="skip">${next ? 'Skip to My Pick' : 'Finish Draft'}</button>` : `<button class="go" id="llog" data-act="log">Log ${esc(who())}'s Pick</button>`}
+      <div class="two"><button id="lundo" data-act="undo" class="plain" ${at ? '' : 'disabled'}>Undo Last Pick</button><button id="lend" data-act="end" class="plain">End Draft</button></div></div>`;
+  }
+  function liveEnd() {
+    const r = DA.report(), s = r.rings;
+    return `<div class="head"><h1>Draft Complete</h1><button class="ic" id="shut" data-act="shut" aria-label="Close Live">${icon('shut')}</button></div><div class="hold"><div class="dial grade">${rings('end', trio(s), 250, 27, 3, trioText(s))}<div><b>${r.grade}</b></div></div>
+      <div class="pair" style="width:100%;grid-template-columns:repeat(3,1fr);text-align:center">${[['Starters', `${s.starters}/${s.spots}`, 'pink'], ['Value', Math.round(s.value * 100) + '%', 'lime'], ['Bench', `${s.bench}/${s.seats}`, 'cyan']].map(x => `<div><p style="margin:0">${x[0]}</p><p class="val ${x[2]}">${x[1]}</p></div>`).join('')}</div></div>
+      <div class="pad"><button class="go" id="lrep" data-act="report:${r.id}">See Draft Report</button><button id="lundo" data-act="undo" class="plain">Undo Last Pick</button></div>`;
+  }
+  const show = (i, smooth) => { const w = $('#live .swipe'); if (w) w.scrollTo({ left: i * w.clientWidth, behavior: smooth && !calm.matches ? 'smooth' : 'auto' }); };
+  // Keep the Draft button and dots on the player in view.
+  function sync(i) {
+    const a = DA.advise(5)[i]; if (!a) return;
+    ui.page = i;
+    const b = $('#ldraft'); b.dataset.act = 'draft:' + a.p.id; b.setAttribute('aria-label', 'Draft ' + a.p.name);
+    document.querySelectorAll('#live .dots button').forEach((d, k) => k === i ? d.setAttribute('aria-current', 'true') : d.removeAttribute('aria-current'));
+  }
+  let timer;
+  function renderLive() {
+    clearTimeout(timer);
+    const d = $('#live');
+    if (!ui.live || !DA.draft) { if (d.open) d.close(); return; }
+    keepFocus(d, () => d.innerHTML = DA.done() ? liveEnd() : DA.myTurn() ? liveUp() : liveHold());
+    if (!d.open) d.showModal();
+    const w = d.querySelector('.swipe');
+    if (w) {
+      show(ui.page);
+      w.addEventListener('scroll', () => { const i = Math.round(w.scrollLeft / w.clientWidth); if (i !== ui.page) sync(i); }, { passive: true });
+      w.addEventListener('keydown', e => { const k = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (k) { e.preventDefault(); show(Math.max(0, ui.page + k), true); } });
+    }
+    // In a mock draft the other managers pick one at a time while you watch.
+    if (mock() && active() && !DA.myTurn()) timer = setTimeout(play, 900);
+  }
+
+  function play() { if ($('dialog.sheet')) timer = setTimeout(play, 900); else DA.auto(); }
+
+  // ---------- sheets ----------
+  function sheet(title, body, after) {
+    const d = document.createElement('dialog');
+    d.className = 'sheet';
+    d.setAttribute('aria-label', title);
+    d.innerHTML = `<div class="bar"><h2>${esc(title)}</h2><button class="ic" data-x aria-label="Close">${icon('close')}</button></div><div class="in">${body}</div>`;
+    d.addEventListener('click', e => { if (e.target === d || e.target.closest('[data-x]')) d.close(); });
+    d.onclose = () => { d.remove(); if (after) after(); };
+    document.body.append(d); d.showModal(); paintRings();
+    return d;
+  }
+  const kv = rows => `<div class="list">${rows.filter(r => r && r[1] !== null && r[1] !== '').map(r => `<div class="kv"><span>${r[0]}</span><span>${r[1]}</span></div>`).join('')}</div>`;
+  const stepper = (id, label, v, sub = '') => `<div class="kv"><span>${label}${sub ? `<small>${sub}</small>` : ''}</span><div class="step"><button data-s="${id}:-1" id="s-${id}-" aria-label="${label}, lower">&minus;</button><output>${v}</output><button data-s="${id}:1" id="s-${id}+" aria-label="${label}, higher">+</button></div></div>`;
+
+  function playerSheet(id) {
+    const d = sheet((DA.byId[id] || { name: 'Player' }).name, '');
+    const draw = () => {
+      const p = DA.byId[id]; if (!p) return d.close();
+      const gone = DA.taken().has(id), up = active() && DA.myTurn(), target = up ? DA.myAfter() : DA.myNext(), odds = target ? DA.lasts(p, target) : 0;
+      const wait = up && target && !gone ? DA.later(p.pos, target, DA.available(), p).likely : null, m = DA.marks[id], x = p.stat, r = DA.rules, skill = DA.SKILL.includes(p.pos);
+      const by = gone ? DA.picksOf(DA.slot).concat(...Array.from({ length: DA.teams }, (_, i) => DA.picksOf(i + 1))).find(q => q.p && q.p.id === id) : null;
+      const pts = x && Math.round(x[1] + x[2] * (r.ppr + (p.pos === 'TE' ? r.tePrem : 0)) + x[3] * (r.passTd - 4));
+      keepFocus(d, () => d.querySelector('.in').innerHTML = `<div class="mid"><p class="sub">${full(p)}</p>${gone || !target ? '' : `<div class="dial num">${rings('ps' + id, [['purple', odds]], 150, 18, 2, `${DA.pct(odds)} chance of lasting to pick ${target}`)}<div><b>${DA.pct(odds)}</b></div></div><p class="sub">chance of lasting to your pick at ${target}</p>`}</div>
+        <div class="two" style="margin-bottom:14px"><button class="go alt mark" id="mk-t" data-m="t" aria-pressed="${m === 't'}">${icon('star', 20)}Target</button><button class="go alt mark" id="mk-a" data-m="a" aria-pressed="${m === 'a'}">${icon('no', 20)}Avoid</button></div>
+        ${kv([skill ? ['Rank for Your League', nth(p.rank)] : null, ['Position Rank', `${p.pos} ${p.posRank}`], p.tier ? ['Tier', p.tier] : null, ['Injury', p.inj ? `<span class="pink">${esc(p.inj)}</span>` : null], ['If You Wait', wait ? esc(wait.name) : null], ['Drafted By', by ? `${esc(DA.manager(DA.teamAt(by.n)))}, ${by.kept ? 'keeper' : 'pick ' + by.n}` : null]])}
+        ${skill ? `<h2>Prices</h2>${kv([...Object.entries(p.prices).map(([k, v]) => [DA.sources[k].name, nth(v)]), p.longRank ? ['Expert Long-Term Rank', `${p.pos} ${p.longRank}`] : null, p.gap >= 4 ? [`Cheaper on ${near()}`, `<span class="lime">${p.gap} spots</span>`] : null])}` : ''}
+        ${pts ? `<h2>${DA.season - 1} Season</h2>${kv([['Points in Your Scoring', pts], ['Games', x[0]], x[2] ? ['Catches', x[2]] : null, x[3] ? ['Passing Touchdowns', x[3]] : null])}` : ''}
+        ${gone || !active() ? '' : `<button class="go stick" id="take">${up ? `Draft ${esc(p.last)}` : mock() ? '' : `Taken by ${esc(who())}`}</button>`}`);
+      const b = d.querySelector('#take');
+      if (b && !b.textContent) b.remove();
+      paintRings();
+    };
+    d.addEventListener('click', e => {
+      const k = e.target.closest('[data-m]');
+      if (k) { DA.mark(id, k.dataset.m); draw(); }
+      if (e.target.closest('#take')) { d.close(); DA.pick(id); }
+    });
+    draw();
+  }
+  // Choose anyone still available. In a real draft it stays open for one pick after another until you are up.
+  function picker(mode, done) {
+    const log = mode === 'log';
+    let pos = 'All', q = '';
+    const d = sheet('', `${field()}<div class="mount"></div>`), m = d.querySelector('.mount'), input = d.querySelector('.q');
+    const draw = () => {
+      const t = mode === 'keep' ? 'Add a Keeper' : log ? `${who()}, Pick ${code(now())}` : 'Draft a Player';
+      d.setAttribute('aria-label', t); d.querySelector('.bar h2').textContent = t;
+      const list = DA.available().filter(p => (pos === 'All' || p.pos === pos) && match(p, q));
+      if (log) list.sort((a, b) => a.cost - b.cost);   // most likely picks first
+      m.innerHTML = pills(pos) + `<div class="list">${list.slice(0, 60).map(p => `<button class="row" data-id="${p.id}"><span class="pos">${p.pos}</span><span><b>${esc(p.name)}</b><small>${brief(p)}</small></span><span class="end sub">${DA.SKILL.includes(p.pos) ? nth(p.rank) : ''}</span></button>`).join('')}${mode === 'keep' ? (list.length ? '' : '<p class="kv sub">No available player matches.</p>') : `<button class="row" data-id="" id="none"><span class="pos">${icon('plus')}</span><span><b>Player Not Listed</b><small>Counts the pick without a name</small></span><span></span></button>`}</div>${log && DA.made().length ? '<button class="plain" id="back">Undo Last Pick</button>' : ''}`;
+    };
+    input.oninput = () => { q = input.value.trim().toLowerCase(); draw(); };
+    m.onclick = e => {
+      const b = e.target.closest('button'); if (!b) return;
+      if (b.id === 'back') { DA.undo(); return DA.myTurn() ? d.close() : draw(); }
+      if (b.dataset.act) { pos = b.dataset.act.split(':')[1]; e.stopPropagation(); return draw(); }
+      if (mode === 'keep') { d.close(); return done(b.dataset.id); }
+      if (!log) d.close();
+      DA.pick(b.dataset.id);
+      if (!log) return;
+      if (DA.done() || DA.myTurn()) return d.close();
+      input.value = q = ''; pos = 'All'; draw(); d.querySelector('.in').scrollTop = 0;
+    };
+    draw();
+  }
+  function teamSheet(t) {
+    const s = DA.stats(t), me = t === DA.slot;
+    const d = sheet(me ? 'Your Team' : DA.manager(t), `${me ? '' : `<label class="kv box"><span>Name</span><input id="tname" maxlength="18" autocomplete="off" placeholder="Team ${t}" value="${esc(DA.rules.names[t] || '')}"></label>`}
+      ${DA.draft || s.mine.length ? `<div class="rc" style="padding:4px 0 20px">${rings('', trio(s), 136, 16, 2, trioText(s))}${legend(s)}</div>${active() ? `<p class="sub note">${chips(DA.wants(t))}</p>` : ''}
+      ${s.mine.length ? kv(s.mine.map(x => [x.p ? esc(x.p.name) : 'Player not listed', `${x.p ? x.p.pos + ', ' : ''}${x.kept ? 'keeper' : 'pick ' + x.n}`])) : '<p class="sub">No picks yet.</p>'}` : ''}`);
+    const i = d.querySelector('#tname');
+    if (i) i.onchange = () => DA.change({ names: { ...DA.rules.names, [t]: i.value.trim() } });
+  }
+
+  // League rules apply as you change them, like Settings.
+  function rulesSheet() {
+    const d = sheet('League Rules', ''), LABEL = { QB: 'Quarterback', RB: 'Running Back', WR: 'Wide Receiver', TE: 'Tight End', FLEX: 'Flex', SF: 'Superflex', K: 'Kicker', DEF: 'Defense', BN: 'Bench' }, MAX = { QB: 2, RB: 3, WR: 4, TE: 2, FLEX: 3, SF: 1, K: 1, DEF: 1, BN: 12 };
+    const draw = () => {
+      const r = DA.rules, y = d.querySelector('.in').scrollTop;
+      keepFocus(d, () => d.querySelector('.in').innerHTML = `<div class="list">${stepper('teams', 'Teams', r.teams)}${stepper('slot', 'Draft Position', r.slot, `Picks ${DA.myPicks().slice(0, 3).join(', ')}`)}
+        <label class="kv"><span>Draft Site</span><select id="site">${Object.entries(DA.SITES).map(([k, v]) => `<option value="${k}" ${k === r.site ? 'selected' : ''}>${v}</option>`).join('')}</select></label></div>
+        <h2>Scoring</h2><div class="list"><div class="kv col"><span>Points per Catch</span>${seg('ppr', [[0, '0'], [0.5, '0.5'], [1, '1']], r.ppr)}</div><div class="kv col"><span>Passing Touchdown</span>${seg('passTd', [[4, '4 Points'], [6, '6 Points']], r.passTd)}</div><div class="kv col"><span>Tight End Bonus per Catch</span>${seg('tePrem', [[0, 'None'], [0.5, '0.5'], [1, '1']], r.tePrem)}</div></div>
+        <h2>Lineup</h2><div class="list">${Object.keys(LABEL).map(k => stepper(k, LABEL[k], r.lineup[k], { FLEX: 'RB, WR or TE', SF: 'Usually a second QB' }[k])).join('')}<div class="kv"><span>Rounds</span><span>${DA.rounds()}</span></div></div>
+        <h2>Keepers</h2><div class="list">${r.keepers.map(k => { const p = DA.byId[k.id]; return p ? `<div class="kv"><span>${esc(p.name)}<small>${esc(DA.manager(k.team))}, round ${k.round}</small></span><button class="ic" data-k="${k.id}" aria-label="Remove ${esc(p.name)}">${icon('close')}</button></div>` : ''; }).join('')}<button class="row flat" id="addk"><span><b class="lime">Add a Keeper</b></span><span></span></button></div>
+        ${DA.draft && !DA.done() ? '<button class="go alt danger" id="stopit">End This Draft</button>' : ''}<button class="plain" id="srcs">Where the Rankings Come From</button>`);
+      d.querySelector('.in').scrollTop = y;
+    };
+    d.addEventListener('click', e => {
+      const b = e.target.closest('button'), r = DA.rules; if (!b) return;
+      if (b.dataset.s) {
+        const [k, v] = b.dataset.s.split(':');
+        if (k === 'teams') DA.change({ teams: Math.max(6, Math.min(16, r.teams + +v)) });
+        else if (k === 'slot') DA.change({ slot: Math.max(1, Math.min(r.teams, r.slot + +v)) });
+        else DA.change({ lineup: { [k]: Math.max(k === 'BN' ? 1 : 0, Math.min(MAX[k], r.lineup[k] + +v)) } });
+        draw();
+      } else if (b.dataset.act) { const [k, v] = b.dataset.act.split(':'); e.stopPropagation(); DA.change({ [k]: +v }); draw(); }
+      else if (b.dataset.k) { DA.keep(b.dataset.k); draw(); }
+      else if (b.id === 'addk') picker('keep', id => keeperSheet(id, draw));
+      else if (b.id === 'stopit') { d.close(); endSheet(); }
+      else if (b.id === 'srcs') sourceSheet();
+    });
+    d.addEventListener('change', e => { if (e.target.id === 'site') { DA.change({ site: e.target.value }); draw(); } });
+    draw();
+  }
+  function keeperSheet(id, after) {
+    let team = DA.slot, r = Math.min(DA.rounds(), Math.max(1, DA.round(Math.min(DA.total(), DA.byId[id].rank))));
+    const d = sheet(DA.byId[id].name, '');
+    const draw = () => keepFocus(d, () => d.querySelector('.in').innerHTML = `<div class="list"><label class="kv"><span>Kept By</span><select id="kt">${Array.from({ length: DA.teams }, (_, i) => `<option value="${i + 1}" ${team === i + 1 ? 'selected' : ''}>${esc(DA.manager(i + 1))}</option>`).join('')}</select></label>${stepper('r', 'Costs Round', r)}</div><button class="go" id="ksave">Save Keeper</button>`);
+    d.addEventListener('change', e => { if (e.target.id === 'kt') team = +e.target.value; });
+    d.addEventListener('click', e => {
+      const s = e.target.closest('[data-s]');
+      if (s) { r = Math.max(1, Math.min(DA.rounds(), r + +s.dataset.s.split(':')[1])); draw(); }
+      if (e.target.closest('#ksave')) { DA.keep(id, team, r); d.close(); after(); }
+    });
+    draw();
+  }
+  function startSheet(kind) {
+    let slot = DA.slot;
+    const d = sheet(kind === 'mock' ? 'Mock Draft' : 'Real Draft', '');
+    const draw = () => keepFocus(d, () => d.querySelector('.in').innerHTML = `<p class="sub" style="margin-bottom:16px">${kind === 'mock' ? 'The app plays the other managers. Practice from any position.' : 'Log each pick as it happens. When you are up, the app tells you who to take.'}</p>
+      <div class="list">${stepper('slot', 'Draft Position', slot, `Picks ${[1, 2, 3].map(r => DA.pickNo(slot, r)).join(', ')}`)}<div class="kv"><span>League</span><span>${DA.teams} teams, ${DA.format()}</span></div></div>
+      <button class="go" id="begin">Start ${kind === 'mock' ? 'Mock' : 'Real'} Draft</button>${kind === 'mock' ? '<button class="plain" id="any1">Start from a Random Position</button>' : ''}`);
+    d.addEventListener('click', e => {
+      const b = e.target.closest('button'); if (!b) return;
+      if (b.dataset.s) { slot = Math.max(1, Math.min(DA.teams, slot + +b.dataset.s.split(':')[1])); draw(); }
+      if (b.id === 'any1') slot = 1 + Math.floor(Math.random() * DA.teams);
+      if (b.id === 'begin' || b.id === 'any1') { d.close(); ui.live = true; ui.page = 0; DA.start(kind, slot); }
+    });
+    draw();
+  }
+  function endSheet() {
+    const d = sheet('End This Draft?', `<p class="sub" style="margin-bottom:16px">The ${plural(DA.made().length, 'pick')} made so far will be cleared.</p><button class="go alt danger" id="yes">End Draft</button><button class="plain" data-x>Keep Drafting</button>`);
+    d.querySelector('#yes').onclick = () => { d.close(); ui.live = false; DA.end(); };
+  }
+  function sourceSheet() {
+    const S = DA.sources, line = k => { const s = S[k]; return s ? [s.name, s.date ? `${s.kind === 'long' ? 'Long-term ranks' : k === 'experts' ? `${DA.season} draft ranks` : `${DA.season} prices`}, ${day(s.date)}` : `Waiting for ${DA.season}`] : null; };
+    sheet('Rankings', `${kv(['sleeper', 'espn', 'ffc', 'experts'].map(line))}<p class="sub">Your ranking blends every site that has ${DA.season} numbers, then adjusts for your scoring and lineup.${S.experts && S.experts.kind === 'long' ? ` The experts' long-term ranks count for less until their ${DA.season} draft ranks arrive.` : ''}</p>
+      <p class="sub" style="margin-top:12px">Draft prices from <a href="https://sleeper.com" target="_blank" rel="noopener">Sleeper</a> and <a href="https://fantasyfootballcalculator.com" target="_blank" rel="noopener">Fantasy Football Calculator</a>. Expert consensus from <a href="https://www.fantasypros.com" target="_blank" rel="noopener">FantasyPros</a> through <a href="https://github.com/dynastyprocess/data" target="_blank" rel="noopener">DynastyProcess</a>.</p>`);
+  }
+
+  // ---------- Draft Report ----------
+  function reportSheet(id) {
+    const r = DA.history.find(h => h.id === id); if (!r) return;
+    const bar = p => `<div class="str" role="img" aria-label="${ROLE[p.pos]}, ${nth(p.place)} of ${r.teams}"><b>${p.pos}</b><span class="meter"><i style="width:${p.mine / (p.top || 1) * 100}%"></i><u style="left:${p.avg / (p.top || 1) * 100}%"></u></span><span class="sub">${nth(p.place)}</span></div>`;
+    const t = r.thin, fix = t.first && t.usual && t.first > t.usual ? `You took your first ${t.pos} in round ${t.first}. Half the league had one by round ${t.usual}.` : `You rank ${nth(t.place)} of ${r.teams} there, so look for help on waivers or in trades.`;
+    const d = sheet('Draft Report', `<div class="mid"><p class="sub">${r.kind === 'mock' ? 'Mock draft' : 'Real draft'}, ${day(r.at)}, ${nth(r.slot)} of ${r.teams}, ${r.format}</p><div class="dial grade">${rings('rep' + r.id, trio(r.rings), 212, 23, 3, trioText(r.rings))}<div><b>${r.grade}</b></div></div><p style="font-weight:600">${nth(r.place)} of ${r.teams} teams</p></div>
+      <div class="list hl"><div><span class="pos lime">${icon('up')}</span><span><b>Strongest at ${r.strong.pos}</b><small>${nth(r.strong.place)} of ${r.teams} teams</small></span></div><div><span class="pos pink">${icon('down')}</span><span><b>Thinnest at ${t.pos}</b><small>${fix}</small></span></div></div>
+      <h2>By Position</h2><div class="list strs">${r.pos.map(bar).join('')}</div><p class="sub note">Bars show your players against the best team. The dashed line is the league average.</p>
+      ${r.steal || r.reach ? `<h2>Highlights</h2>${kv([r.steal ? ['Best Bargain', `${esc(r.steal.name)}, <span class="lime">+${r.steal.d}</span>`] : null, r.reach ? ['Biggest Reach', `${esc(r.reach.name)}, <span class="pink">${r.reach.d}</span>`] : null])}` : ''}
+      <h2>Your Picks</h2><div class="list">${r.picks.map(p => `<div class="kv"><span>${esc(p.name)}<small>Round ${p.r}${p.pos ? `, ${p.pos}` : ''}${p.kept ? ', keeper' : ''}</small></span><span class="${p.d === null ? 'sub' : p.d < 0 ? 'pink' : 'lime'}">${p.d === null ? '' : p.d > 0 ? '+' + p.d : p.d}</span></div>`).join('')}</div>
+      <h2>League</h2><div class="list">${r.table.map((x, i) => `<div class="kv"><span class="${x.me ? 'lime' : ''}">${i + 1}. ${esc(x.name)}</span><span>${Math.round(x.power * 100)}%</span></div>`).join('')}</div>
+      <p class="sub note">Percentages compare each team's strength with the league average. Grades use the same rankings as the advice, so following it scores well.</p>
+      <button class="plain" id="forget">Delete This Report</button>`);
+    d.querySelector('#forget').onclick = () => { d.close(); if (DA.draft && DA.draft.id === id) { ui.live = false; DA.end(); } DA.forget(id); };
+  }
+  function pastSheet() {
+    const h = DA.history, by = {};
+    h.forEach(x => { const k = x.slot <= x.teams / 3 ? 'Early' : x.slot <= x.teams * 2 / 3 ? 'Middle' : 'Late'; (by[k] = by[k] || []).push(x.rings.value); });
+    const d = sheet('Past Drafts', `${Object.keys(by).length > 1 ? `<h2 style="margin-top:0">Average Value by Position</h2>${kv(['Early', 'Middle', 'Late'].filter(k => by[k]).map(k => [`${k} Picks<small>${plural(by[k].length, 'draft')}</small>`, `<span class="lime">${Math.round(by[k].reduce((a, b) => a + b, 0) / by[k].length * 100)}%</span>`]))}` : ''}<div class="list">${h.map(gradeRow).join('')}</div>`);
+    d.addEventListener('click', e => { if (e.target.closest('[data-act]')) d.close(); });
+  }
+
+  // ---------- run ----------
+  function keepFocus(root, change) {
+    const a = document.activeElement, id = a && root.contains(a) ? a.id : null, caret = id === 'q' ? a.selectionStart : null;
+    change();
+    const f = id && document.getElementById(id);
+    if (f) { f.focus({ preventScroll: true }); if (caret !== null) f.setSelectionRange(caret, caret); }
+  }
+  const TABS = [['home', 'Summary', 'rings', home], ['rounds', 'Rounds', 'days', roundsTab], ['players', 'Players', 'players', playersTab], ['team', 'Team', 'team', teamTab], ['league', 'League', 'league', leagueTab]];
+  function render() {
+    if (ui.live && DA.draft && $('#live').open) { renderLive(); return paintRings(); }   // the tabs behind it can wait
+    const app = $('#app'), old = app.querySelector('main'), y = old && old.dataset.tab === ui.tab ? old.scrollTop : 0;
+    keepFocus(app, () => {
+      app.innerHTML = `<main data-tab="${ui.tab}">${TABS.find(t => t[0] === ui.tab)[3]()}</main>
+        ${active() ? `<button class="pill" id="pill" data-act="live"><i></i><b>${code(now())}</b><span>${DA.myTurn() ? 'Your pick' : DA.myNext() ? `${plural(DA.untilMe(), 'pick')} until you` : 'Your team is set'}</span>${icon('up', 18)}</button>` : ''}
+        <nav class="tabs">${TABS.map(([k, t, i]) => `<button id="t-${k}" data-act="tab:${k}" ${k === ui.tab ? 'aria-current="page"' : ''}>${icon(i)}${t}</button>`).join('')}</nav>`;
+      app.querySelector('main').scrollTop = y;
+    });
+    const s = $('.strip'), b = document.getElementById('rd' + ui.round);
+    if (s && b) s.scrollLeft = b.offsetLeft - s.offsetLeft - s.clientWidth / 2 + 25;
+    renderLive();
+    paintRings();
+  }
+  let turn = false, picks = 0;
+  function update() {
+    const up = active() && DA.myTurn(), n = DA.made().length;
+    if (n !== picks) ui.page = 0;
+    if (up && !turn && n > picks) ui.live = true;   // Live opens by itself when your turn comes
+    turn = up; picks = n;
+    render();
+  }
+  const ACT = {
+    tab: v => { ui.tab = v; render(); }, pos: v => { ui.pos = v; render(); }, list: v => { ui.list = v; render(); }, round: v => { ui.round = +v; render(); },
+    gaps: () => { ui.tab = 'players'; ui.list = 'gaps'; ui.pos = 'All'; render(); }, only: v => { ui.live = false; ui.tab = 'players'; ui.list = 'ranks'; ui.pos = v; render(); },
+    slot: v => DA.change({ slot: (DA.slot - 1 + +v + DA.teams) % DA.teams + 1 }), page: v => show(+v, true),
+    player: playerSheet, team: v => teamSheet(+v), draft: v => DA.pick(v), any: () => picker('any'), log: () => picker('log'), skip: () => DA.skip(), undo: () => DA.undo(),
+    live: () => { ui.live = true; render(); }, shut: () => { ui.live = false; render(); }, new: startSheet, end: endSheet, rules: rulesSheet, sources: sourceSheet, report: v => reportSheet(v), past: pastSheet
+  };
+  document.addEventListener('input', e => { if (e.target.id === 'q') { ui.q = e.target.value.trimStart().toLowerCase(); render(); } });
+  document.addEventListener('click', e => {
+    const b = e.target.closest('[data-act]'); if (!b) return;
+    const i = b.dataset.act.indexOf(':'), a = i < 0 ? b.dataset.act : b.dataset.act.slice(0, i), v = i < 0 ? undefined : b.dataset.act.slice(i + 1);
+    if (ACT[a]) ACT[a](v);
+  });
+  $('#live').addEventListener('cancel', e => { e.preventDefault(); ui.live = false; render(); });
+
+  fetch('data/players.json', { cache: 'no-cache' }).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(d => {
+    DA.load(d);
+    turn = active() && DA.myTurn(); picks = DA.made().length;
+    DA.on(update); render();
+  }).catch(() => { $('#app').innerHTML = '<main class="oops"><h1>Rankings Did Not Load</h1><p class="sub">Check your connection, then try again.</p><button class="go" onclick="location.reload()">Try Again</button></main>'; });
+})();

@@ -1,0 +1,57 @@
+name: Update rankings and site
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '23 9 * 7-9 *'          # every day from July to September
+    - cron: '23 9 * 1-6,10-12 2'    # once a week the rest of the year
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: site
+
+jobs:
+  site:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Collect rankings and draft prices
+        run: python3 scripts/build_data.py || echo "::warning::Rankings were not updated, the last ones stay."
+
+      - name: Test with the new numbers, or go back to the last good ones
+        run: |
+          if ! node --test "tests/*.test.js"; then
+            git checkout -- data
+            node --test "tests/*.test.js"
+          fi
+
+      - name: Save the new numbers
+        run: |
+          if ! git diff --quiet -- data; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "Update rankings" -- data
+            git push
+          fi
+
+      - name: Gather the site
+        run: |
+          mkdir _site
+          cp -r index.html manifest.webmanifest app data icons _site/
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - uses: actions/deploy-pages@v4
+        id: deploy
