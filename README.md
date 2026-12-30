@@ -57,6 +57,7 @@ The icon appears on your home screen as **DraftAssist**. Open it from there and 
 | **Live** | Opens over everything when it is your turn. One player fills the screen, swipe for the next |
 | **Rounds** | A plan for every round, with the odds that each player reaches you |
 | **Players** | Rankings for your league, price gaps, and your targets and avoids |
+| **NFL** | Every NFL team with its QB1, WR1, WR2, TE, RB1, RB2, K and DEF, strongest team first. Players turn gray once they are drafted |
 | **Team** | Your roster, rings and awards |
 | **League** | What each rival still needs, and team strength so far |
 
@@ -64,7 +65,7 @@ Start a **Mock Draft** and the app plays the other managers. Start a **Real Draf
 
 ## How it looks
 
-The app wears the colors of the player you are looking at, and sets his name as wide as the screen, like the plate on a jersey. The 32 club color pairs are in `app/clubs.js`, each adjusted so text stays readable. White is for names and odds, green for value, blue for the bench, and yellow for the clock and what to tap next.
+The app wears the colors of the player you are looking at, and sets his name as wide as the screen, like the plate on a jersey. The 32 club color pairs are in `app/clubs.js`, each adjusted so text stays readable. Player photos and team logos load from ESPN, or from Sleeper when ESPN has none. If a photo can't load, you see the player's position instead. White is for names and odds, green for value, blue for the bench, and yellow for the clock and what to tap next.
 
 The controls that float over the page are liquid glass: the tab bar, the draft bar, the top buttons and the Live controls. Hold the tab bar and slide to move between tabs. It shrinks as you scroll down and grows back as you scroll up. Chrome also bends what passes behind the edges, while iPhones show the blur and light without the bending. The glass turns solid if your device is set to reduce transparency or raise contrast.
 
@@ -80,6 +81,11 @@ The typefaces are [Anybody](https://github.com/Etcetera-Type-Co/Anybody) and [Mo
 | [FantasyPros](https://www.fantasypros.com) expert consensus, through [DynastyProcess](https://github.com/dynastyprocess/data) | Expert ranks. Long-term ranks count for less and are used until the new season's draft ranks arrive |
 | [Fantasy Football Calculator](https://fantasyfootballcalculator.com) | Average draft position, once the new season opens |
 | ESPN | Average draft position, once the new season opens. Unofficial feed |
+| [ESPN Football Power Index](https://www.espn.com/nfl/fpi) | Order of the teams on the NFL screen: how many points better or worse each team is than an average one. Last season's ratings stay until ESPN posts new ones |
+
+The order of players within a team, such as RB1 and RB2, follows their rank for your league. Sleeper's depth charts fill any spot the ranks leave open.
+
+Photos and logos belong to ESPN, Sleeper, the NFL and its teams. The app links to them and this repository holds no copies.
 
 ## For developers
 

@@ -12,6 +12,7 @@ Sources
   experts  FantasyPros expert consensus, through the DynastyProcess open data project
   ffc      Fantasy Football Calculator average draft position
   espn     ESPN average draft position (unofficial feed)
+  fpi      ESPN Football Power Index, for how strong each club is (unofficial feed)
 """
 import argparse, csv, io, json, os, re, sys, urllib.parse, urllib.request
 from datetime import date, datetime, timezone
@@ -20,10 +21,13 @@ SLEEPER = 'https://api.sleeper.app'
 OPEN_DATA = 'https://raw.githubusercontent.com/dynastyprocess/data/master/files/'
 FFC = 'https://fantasyfootballcalculator.com/api/v1/adp/'
 ESPN = 'https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons/%d/segments/0/leaguedefaults/3?view=kona_player_info'
+FPI = 'https://site.api.espn.com/apis/fitt/v3/sports/football/nfl/powerindex?limit=40'
 POS = ('QB', 'RB', 'WR', 'TE', 'K', 'DEF')
 # Other sites' team codes, written the way Sleeper writes them.
 TEAM = {'ARZ': 'ARI', 'GBP': 'GB', 'JAC': 'JAX', 'KCC': 'KC', 'LVR': 'LV', 'NEP': 'NE', 'NOS': 'NO', 'SFO': 'SF', 'TBB': 'TB', 'WSH': 'WAS', 'LA': 'LAR'}
 KEEP = 420
+# The app shows these starters for every club, so each club needs at least this many players in the file.
+STARTERS = {'QB': 1, 'RB': 2, 'WR': 2, 'TE': 1, 'K': 1, 'DEF': 1}
 
 
 def get(url, headers=None):
@@ -131,6 +135,37 @@ def espn(season, by_espn, names):
     return out, {'date': date.today().isoformat()}
 
 
+def strength():
+    """Each club's place, its rating in points above an average team, and the rank of its offense."""
+    d = json.loads(get(FPI))
+    at = {c['name']: c['names'] for c in d['categories']}
+    out = {}
+    for t in d['teams']:
+        v = {c['name']: dict(zip(at[c['name']], c['values'])) for c in t['categories']}
+        code = t['team']['abbreviation']
+        out[TEAM.get(code, code)] = [v['fpi']['fpi'], int(v['efficiencies']['offefficiencyrank'])]
+    if len(out) != 32:
+        raise ValueError(f'{len(out)} clubs instead of 32')
+    order = sorted(out, key=lambda k: -out[k][0])
+    return {k: [i + 1, round(out[k][0], 1), out[k][1]] for i, k in enumerate(order)}, {'date': d['lastUpdated'][:10], 'season': d['requestedSeason']['year']}
+
+
+def starters(rows, people):
+    """Players nobody drafts yet, from the depth charts, for clubs that would show a gap."""
+    have = {}
+    for r in rows:
+        have[r['team'], r['pos']] = have.get((r['team'], r['pos']), 0) + 1
+    clubs = {p['team'] for p in people.values()} - {'FA'}
+    gaps = {(t, pos): n - have.get((t, pos), 0) for t in clubs for pos, n in STARTERS.items() if have.get((t, pos), 0) < n}
+    if not gaps:
+        return []
+    charts, known, out = json.loads(get(f'{SLEEPER}/v1/players/nfl')), {r['id'] for r in rows}, []
+    for (t, pos), n in sorted(gaps.items()):
+        list_ = [p for p in people.values() if p['team'] == t and p['pos'] == pos and p['id'] not in known]
+        out += sorted(list_, key=lambda p: (charts.get(p['id']) or {}).get('depth_chart_order') or 99)[:n]
+    return out
+
+
 # ---------- put it together ----------
 def main():
     ap = argparse.ArgumentParser()
@@ -139,10 +174,10 @@ def main():
     a = ap.parse_args()
     season = a.season or int(json.loads(get(f'{SLEEPER}/v1/state/nfl'))['league_create_season'])
     try:
-        old = json.load(open(a.out))
-        old = old if old['season'] == season else None
+        last = json.load(open(a.out))
+        old = last if last['season'] == season else None
     except (OSError, ValueError, KeyError):
-        old = None
+        last, old = {}, None
 
     people, found, info = {}, {}, {}
     NAMES = {'sleeper': 'Sleeper', 'espn': 'ESPN', 'ffc': 'Fantasy Football Calculator', 'experts': 'FantasyPros experts'}
@@ -202,11 +237,29 @@ def main():
         if pid in stats:
             row['last'] = stats[pid]
         players.append(row)
+    try:
+        more = starters(players, people)
+        players += [{k: v for k, v in p.items() if v is not None} for p in more]
+        print('added from depth charts:', ', '.join(f"{p['name']} ({p['team']} {p['pos']})" for p in more) or 'nobody')
+    except Exception as e:
+        print(f'depth charts not available ({e})')
+
+    # ESPN's player number, which is also the name of the player's photo there.
+    pics = {r['sleeper_id']: r['espn_id'] for r in ids if r['espn_id'] not in ('', 'NA')} or {p['id']: p['pic'] for p in last.get('players', []) if 'pic' in p}
+    for p in players:
+        if p['id'] in pics:
+            p['pic'] = pics[p['id']]
+    try:
+        clubs, power = strength()
+        print(f"fpi: {', '.join(list(clubs)[:5])} on top, {power}")
+    except Exception as e:
+        clubs, power = last.get('clubs') or {}, last.get('power')
+        print(f'fpi: kept the old order ({e})')
 
     count = sum(1 for p in players if p['pos'] not in ('K', 'DEF'))
     if count < 200:
         sys.exit(f'Only {count} players found, so the old file stays.')
-    doc = {'season': season, 'built': datetime.now(timezone.utc).date().isoformat(), 'sources': info}
+    doc = {'season': season, 'built': datetime.now(timezone.utc).date().isoformat(), 'sources': info, 'power': power, 'clubs': clubs}
     text = json.dumps(doc, ensure_ascii=False)[:-1] + ', "players": [\n' + ',\n'.join(json.dumps(p, ensure_ascii=False, separators=(',', ':')) for p in players) + '\n]}\n'
     json.loads(text)
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)

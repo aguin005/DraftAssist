@@ -1,4 +1,4 @@
-// The app: Summary, Rounds, Players, Team and League, with Live opening over them during a draft.
+// The app: Summary, Rounds, Players, NFL, Team and League, with Live opening over them during a draft.
 (() => {
   const $ = q => document.querySelector(q);
   const esc = t => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -32,6 +32,7 @@
     star: '<path fill="currentColor" d="m12 2.6 2.9 6 6.5.9-4.7 4.6 1.1 6.500L12 17.500l-5.8 3.1 1.1-6.500L2.6 9.500l6.5-.9 2.9-6Z"/>',
     no: '<path fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM5.8 5.800l12.4 12.4"/>',
     bell: '<path fill="currentColor" d="M12 2.500c-3.9 0-6.3 2.9-6.3 6.6 0 4.7-1.9 6-1.9 7.4 0 .7.5 1 1.3 1h13.800c.8 0 1.3-.3 1.3-1 0-1.4-1.9-2.7-1.9-7.4 0-3.7-2.4-6.6-6.3-6.600ZM9.3 19c.3 1.4 1.4 2.3 2.7 2.300s2.4-.9 2.7-2.300H9.300Z"/>',
+    ball: '<g transform="rotate(-42 12 12)"><path fill="currentColor" d="M1.200 12C3.800 7 7.600 4.900 12 4.900S20.200 7 22.800 12c-2.600 5-6.400 7.100-10.800 7.100S3.800 17 1.200 12Z"/><path stroke="#10141f" stroke-width="1.700" stroke-linecap="round" d="M7.800 12h8.400M9.800 10v4M12 10v4M14.200 10v4"/></g>',
     plus: '<path fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" d="M12 5v14M5 12h14"/>'
   };
   const icon = (n, s = 22) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" aria-hidden="true">${ICON[n]}</svg>`;
@@ -82,8 +83,31 @@
   const trioText = s => `Starters ${s.starters} of ${s.spots}, value ${Math.round(s.value * 100)} percent, bench ${s.bench} of ${s.seats}`;
   const legend = s => `<dl><div><dt>Starters</dt><dd class="val">${s.starters}/${s.spots}</dd></div><div><dt>Value</dt><dd class="val turf">${Math.round(s.value * 100)}<small>%</small></dd></div><div><dt>Bench</dt><dd class="val sky">${s.bench}/${s.seats}</dd></div></dl>`;
 
+  // ---------- photos ----------
+  // Player photos and club logos load straight from ESPN, or from Sleeper when ESPN has none. No copy is kept in this project.
+  // The position shows until a photo loads, and stays if there is none.
+  const seen = new Map();   // photo address: true once it has loaded, false if there is none
+  const pic = (path, w, h) => `https://a.espncdn.com/combiner/i?img=/i/${path}.png&w=${w}&h=${h}`;
+  const photos = (p, big) => p.pos === 'DEF' ? [pic('teamlogos/nfl/500-dark/' + (p.team === 'WAS' ? 'wsh' : p.team.toLowerCase()), big ? 300 : 120, big ? 300 : 120)]
+    : [p.pic && pic('headshots/nfl/players/full/' + p.pic, big ? 420 : 180, big ? 305 : 131), `https://sleepercdn.com/content/nfl/players/${big ? '' : 'thumb/'}${p.id}.jpg`].filter(Boolean);
+  // kind: pos is the small tile in lists, bust sits in a plate, cut is the large one beside a name.
+  function shot(p, kind = 'pos') {
+    const big = kind === 'cut', list = photos(p, big).filter(u => seen.get(u) !== false), [now, more = ''] = list, ok = seen.get(now);
+    if (!now && big) return '';
+    return `<span class="shot ${kind}${p.pos === 'DEF' ? ' logo' : ''}${ok ? ' ok' : ''}" style="${paint(p)}">${kind === 'cut' ? '' : `<i>${p.pos}</i>`}${now ? `<img src="${esc(now)}" data-more="${esc(more)}" alt="" draggable="false" referrerpolicy="no-referrer" ${ok ? 'decoding="sync"' : 'loading="lazy"'}>` : ''}</span>`;
+  }
+  document.addEventListener('load', e => { const i = e.target; if (i.tagName === 'IMG' && i.parentElement) { seen.set(i.getAttribute('src'), true); i.parentElement.classList.add('ok'); } }, true);
+  document.addEventListener('error', e => {
+    const i = e.target; if (i.tagName !== 'IMG' || !i.parentElement) return;
+    seen.set(i.getAttribute('src'), false);
+    if (i.dataset.more) { i.src = i.dataset.more; i.dataset.more = ''; } else if (i.parentElement.matches('.cut')) i.parentElement.remove(); else i.remove();
+  }, true);
+
+  // Photos lost to a dropped connection are asked for again once it is back.
+  window.addEventListener('online', () => { for (const [u, ok] of seen) if (!ok) seen.delete(u); render(); });
+
   // ---------- pieces ----------
-  const ui = { tab: 'home', live: false, pos: 'All', list: 'ranks', q: '', round: 1, page: 0 };
+  const ui = { tab: 'home', live: false, pos: 'All', spot: 'All', list: 'ranks', q: '', round: 1, page: 0 };
   const now = () => DA.current();
   const active = () => !!DA.draft && !DA.done();
   const mock = () => !!DA.draft && DA.draft.kind === 'mock';
@@ -93,13 +117,13 @@
   const where = () => !DA.draft ? `${DA.season} Season` : DA.done() ? 'Draft complete' : `${mock() ? 'Mock, ' : ''}Round ${DA.round(now())}, Pick ${now()}`;
   const nav = title => `<div class="nav"><div><p>${where()}</p><h1>${title}</h1></div></div>`;
   const tag = p => DA.marks[p.id] === 't' ? `<i class="tag flag" title="Target">${icon('star', 15)}</i>` : DA.marks[p.id] === 'a' ? `<i class="tag" title="Avoid">${icon('no', 15)}</i>` : '';
-  const row = (p, end = '', sub = brief(p), extra = '') => `<button class="row${DA.marks[p.id] === 'a' ? ' dim' : ''}" id="r${p.id}${extra}" data-act="player:${p.id}"><span class="pos" style="${paint(p)}">${p.pos}</span><span><b>${esc(p.name)}${tag(p)}</b><small>${sub}</small></span><span class="end">${end}</span></button>`;
+  const row = (p, end = '', sub = brief(p), extra = '') => `<button class="row${DA.marks[p.id] === 'a' ? ' dim' : ''}" id="r${p.id}${extra}" data-act="player:${p.id}">${shot(p)}<span><b>${esc(p.name)}${tag(p)}</b><small>${sub}</small></span><span class="end">${end}</span></button>`;
   // The colours of a player's club, for anything that belongs to him.
   const paint = p => `--c1:${colors(p)[1]};--c2:${colors(p)[2]}`;
-  // A name set as wide as the space it has, like the plate on a jersey: s is the base size, x the largest.
-  const fit = (text, s, x = s) => `<b class="fit${/[gjpqy]/.test(text) ? '' : ' flat'}" data-s="${s}" data-x="${x}">${esc(text)}</b>`;
+  // A name set as wide as the space it has, like the plate on a jersey: s is the base size, x the largest, wide the widest letters allowed.
+  const fit = (text, s, x = s, wide = 150) => `<b class="fit${/[gjpqy]/.test(text) ? '' : ' flat'}" data-s="${s}" data-x="${x}" data-wide="${wide}">${esc(text)}</b>`;
   // Your own players get a plate in their club's colours. Everyone else stays in a plain row.
-  const plate = (p, lead, end, i = 0, sub = p.pos === 'DEF' ? p.first : `${p.first}, ${club(p)}`) => `<button class="plate" id="pl${p.id}" style="${paint(p)};--i:${i}" data-act="player:${p.id}"><span class="lead">${lead}</span><span class="who"><small>${esc(sub)}${tag(p)}</small><span class="line">${fit(p.last, 34)}</span></span><span class="end">${end}</span></button>`;
+  const plate = (p, lead, end, i = 0, sub = p.pos === 'DEF' ? p.first : `${p.first}, ${club(p)}`) => `<button class="plate" id="pl${p.id}" style="${paint(p)};--i:${i}" data-act="player:${p.id}"><span class="lead">${lead}</span>${shot(p, 'bust')}<span class="who"><small>${esc(sub)}${tag(p)}</small><span class="line">${fit(p.last, 34)}</span></span><span class="end">${end}</span></button>`;
   const link = (id, act, title, sub, end = icon('more', 15), pos = '') => `<button class="row${pos ? '' : ' flat'}" id="${id}" data-act="${act}">${pos ? `<span class="pos">${pos}</span>` : ''}<span><b>${title}</b>${sub ? `<small>${sub}</small>` : ''}</span><span class="end dimtx">${end}</span></button>`;
   const HUEOF = { target: 'flag', run: 'sky', tier: 'pylon' };
   const alertRow = (a, i) => `<button class="alert" data-act="${a.p ? 'player:' + a.p.id : 'only:' + a.pos}" id="al${i}"><span class="pos ${HUEOF[a.kind]}">${icon(a.kind === 'target' ? 'star' : 'bell')}</span><span><b>${esc(a.title)}</b><small>${stop(esc(a.text))}</small></span></button>`;
@@ -168,7 +192,7 @@
     }
     const [a, ...rest] = tips, p = a.p;
     ui.face = p;
-    return `<section class="poster"><p><b class="flag">You are up.</b> ${a.fills}.</p><button class="line" id="lead" data-act="player:${p.id}" aria-label="${esc(p.name)}, details"><small>${esc(p.first)}${tag(p)}</small>${fit(p.last, 96, 150)}</button><p>${brief(p)}, ranked ${nth(p.rank)}. ${a.next ? `${DA.pct(a.lasts)} chance of lasting to pick ${a.next}.` : 'This is your last pick.'}${a.wait ? ' If you wait, expect ' + stop(esc(a.wait.name)) : ''}</p>
+    return `<section class="poster"><p><b class="flag">You are up.</b> ${a.fills}.</p><button class="line" id="lead" data-act="player:${p.id}" aria-label="${esc(p.name)}, details"><span class="top"><small>${esc(p.first)}${tag(p)}</small>${shot(p, 'cut')}</span>${fit(p.last, 96, 150)}</button><p>${brief(p)}, ranked ${nth(p.rank)}. ${a.next ? `${DA.pct(a.lasts)} chance of lasting to pick ${a.next}.` : 'This is your last pick.'}${a.wait ? ' If you wait, expect ' + stop(esc(a.wait.name)) : ''}</p>
       <div class="two"><button class="go alt" id="open" data-act="live">Open Live</button><button class="go" id="draft" data-act="draft:${p.id}">Draft ${esc(p.last)}</button></div></section>
       ${alertCard()}${rest.length ? `<h2>Also Consider</h2><div class="plates">${rest.map(x => plate(x.p, x.p.pos, x.next ? mini(x.lasts) : '')).join('')}</div>${more('any', 'any', 'Someone Else')}` : ''}`;
   }
@@ -204,14 +228,14 @@
       ui.face = m.p;
       const d = m.p && DA.SKILL.includes(m.p.pos) && !m.kept ? m.n - m.p.rank : null;
       return `<div class="hero">${rings('hero', [['turf', 1]], 212, 25, 2, 'Pick made')}<div class="turf">${icon('check', 86)}</div></div>
-        <div class="name"><p>${m.p ? esc(m.p.first) : ''}</p><div class="line">${fit(m.p ? m.p.last : 'Not Listed', 72, 110)}</div><p>${m.kept ? `Your keeper in round ${DA.round(m.n)}` : `Drafted at pick ${m.n}`}</p></div>
+        <div class="name"><div class="top"><p>${m.p ? esc(m.p.first) : ''}</p>${m.p ? shot(m.p, 'cut') : ''}</div><div class="line">${fit(m.p ? m.p.last : 'Not Listed', 72, 110)}</div><p>${m.kept ? `Your keeper in round ${DA.round(m.n)}` : `Drafted at pick ${m.n}`}</p></div>
         ${m.p ? `<div class="list"><div class="kv"><span>Position</span><span>${m.p.pos} ${m.p.posRank}, ${club(m.p)}</span></div>${DA.SKILL.includes(m.p.pos) ? `<div class="kv"><span>Rank</span><span>${nth(m.p.rank)}</span></div>` : ''}${d === null ? '' : `<div class="kv"><span>Value</span><span class="${d < 0 ? 'pylon' : 'turf'}">${d ? `${plural(Math.abs(d), 'pick')} ${d > 0 ? 'late' : 'early'}` : 'Right on rank'}</span></div>`}</div>` : ''}${foot}`;
     }
     if (!a || !a.options[0]) return `<p class="sub">No targets for this round.</p>${foot}`;
     ui.face = a.options[0].p;
     const live = active() && DA.myTurn() && a.n === now(), top = a.options[0], p = top.p, next = DA.myAfter(), odds = live ? 1 - (next ? DA.lasts(p, next) : 0) : top.chance;
     return `<div class="hero">${rings('hero', [[live ? 'flag' : 'chalk', odds]], 212, 25, 2, `${DA.pct(odds)} chance`)}<div><b>${DA.pct(odds)}</b><span>${live ? 'odds of being' : 'to be there'}<br>${live ? `gone by pick ${next || DA.total()}` : `at pick ${a.n}`}</span></div></div>
-      <div class="name"><p>${esc(p.first)}${tag(p)}</p><button class="line" id="rname" data-act="player:${p.id}" aria-label="${esc(p.name)}, details">${fit(p.last, 72, 110)}</button><p>${brief(p)}. ${a.fills}.</p></div>
+      <div class="name"><div class="top"><p>${esc(p.first)}${tag(p)}</p>${shot(p, 'cut')}</div><button class="line" id="rname" data-act="player:${p.id}" aria-label="${esc(p.name)}, details">${fit(p.last, 72, 110)}</button><p>${brief(p)}. ${a.fills}.</p></div>
       ${live ? `<button class="go" id="draft" data-act="draft:${p.id}" style="margin-bottom:14px">Draft ${esc(p.last)}</button>` : foot}
       ${chart(p, live ? next || DA.total() : a.n)}
       ${a.options.length > 1 ? `<h2>${live ? 'Also Consider' : 'More Targets'}</h2><div class="list">${a.options.slice(1).map(o => row(o.p, mini(live && next ? DA.lasts(o.p, next) : o.chance))).join('')}</div>` : ''}`;
@@ -225,7 +249,7 @@
 
   // ---------- Players ----------
   const match = (p, q) => (p.name + ' ' + club(p) + ' ' + p.team).toLowerCase().includes(q);
-  const pills = pos => { const all = ['All', ...DA.POS]; return `<div class="seg pills" data-k="pos" style="--n:${all.length};--at:${all.indexOf(pos)}"><i class="thumb"></i>${all.map(x => `<button id="p${x}" data-act="pos:${x}" aria-pressed="${x === pos}">${x}</button>`).join('')}</div>`; };
+  const pills = (pos, act = 'pos', id = 'p') => { const all = ['All', ...DA.POS]; return `<div class="seg pills" data-k="${act}" style="--n:${all.length};--at:${all.indexOf(pos)}"><i class="thumb"></i>${all.map(x => `<button id="${id}${x}" data-act="${act}:${x}" aria-pressed="${x === pos}">${x}</button>`).join('')}</div>`; };
   const seg = (id, items, on) => `<div class="seg" role="group" data-k="${id}" style="--n:${items.length};--at:${items.findIndex(x => String(x[0]) === String(on))}"><i class="thumb"></i>${items.map(([v, t]) => `<button id="${id}-${v}" data-act="${id}:${v}" aria-pressed="${String(v) === String(on)}">${t}</button>`).join('')}</div>`;
   const field = (id = '', v = '') => `<label class="find">${icon('find', 20)}<input class="q" ${id ? `id="${id}"` : ''} type="search" autocomplete="off" enterkeyhint="search" placeholder="Search" aria-label="Search players" value="${esc(v)}"></label>`;
   function playersTab() {
@@ -245,6 +269,25 @@
       body = `<h2>Targets</h2><div class="list">${t.map(line).join('') || '<p class="kv sub">Open a player and tap Target.</p>'}</div><h2>Avoids</h2><div class="list">${a.map(line).join('') || '<p class="kv sub">Open a player and tap Avoid.</p>'}</div>`;
     }
     return `${nav('Players')}${seg('list', [['ranks', 'Rankings'], ['gaps', 'Price Gaps'], ['mine', 'My List']], ui.list)}${field('q', ui.q)}${pills(ui.pos)}${note ? `<p class="sub note">${note}</p>` : ''}${body}`;
+  }
+
+  // ---------- NFL ----------
+  // Every club and its starters, strongest first. Players turn gray once they are drafted.
+  function nflTab() {
+    const list = DA.clubs(), f = DA.power, all = ui.spot === 'All', by = new Map();
+    for (let t = 1; t <= DA.teams; t++) DA.picksOf(t).forEach(x => { if (x.p) by.set(x.p.id, t); });
+    ui.face = list[0];
+    const cell = x => {
+      const p = x.p, t = p && by.get(p.id), mark = p && DA.marks[p.id];
+      if (!p) return `<span class="spot gone"><small>${x.slot}</small>Open</span>`;
+      return `<button class="spot${t ? ' gone' : ''}" id="nf${p.id}" data-act="player:${p.id}" aria-label="${x.slot}, ${esc(p.name)}${t ? `, taken by ${esc(DA.manager(t))}` : ''}">${shot(p, 'bust')}${t === DA.slot ? `<i class="mark1">${icon('check', 14)}</i>` : mark === 't' && !t ? `<i class="mark1">${icon('star', 14)}</i>` : ''}<small>${x.slot}</small><span class="line">${fit(p.last, 14, 14, 100)}</span></button>`;
+    };
+    const card = c => {
+      const line = c.line.filter(x => all || x.pos === ui.spot), left = c.line.filter(x => x.p && !by.has(x.p.id)).length;
+      return `<section class="club" style="${paint(c)}" aria-label="${club(c)}"><header><b>${c.fpi === null ? '' : c.rank}</b><span><h2>${club(c)}</h2><small>${c.off ? `Offense ranks ${nth(c.off)}` : ''}${DA.draft ? `${c.off ? ', ' : ''}${left} of ${c.line.length} left` : ''}</small></span><b>${c.fpi === null ? '' : (c.fpi < 0 ? '&minus;' : '+') + Math.abs(c.fpi).toFixed(1)}</b></header><div class="spots${all ? '' : ' few'}" style="--n:${all ? 4 : line.length}">${line.map(cell).join('')}</div></section>`;
+    };
+    const note = f ? `Ranked by ESPN's ${f.season} Football Power Index, ${day(f.date)}. The number is points above or below an average team.` : 'Team strength is not available right now, so clubs are in alphabetical order.';
+    return `${nav('NFL Teams')}${pills(ui.spot, 'spot', 'n')}<p class="sub note">${note}</p><div class="clubs">${list.map(card).join('')}</div>`;
   }
 
   // ---------- Team ----------
@@ -287,7 +330,7 @@
     ui.page = Math.min(ui.page, tips.length - 1);
     const p = tips[ui.page].p;
     return `${liveTop('You are up')}${warn ? `<button class="banner" data-act="${warn.p ? 'player:' + warn.p.id : 'any'}"><span class="${HUEOF[warn.kind]}">${icon(warn.kind === 'target' ? 'star' : 'bell', 20)}</span><span><b>${esc(warn.title)}</b><small>${stop(esc(warn.text))}</small></span></button>` : ''}
-      <div class="swipe" tabindex="0" aria-label="Suggested players">${tips.map(a => `<section class="one"><div><p class="first">${esc(a.p.first)}${tag(a.p)}</p><h1 class="line">${fit(a.p.last, 104, 168)}</h1><p class="role">${full(a.p)}</p></div>
+      <div class="swipe" tabindex="0" aria-label="Suggested players">${tips.map(a => `<section class="one"><div><div class="top"><p class="first">${esc(a.p.first)}${tag(a.p)}</p>${shot(a.p, 'cut')}</div><h1 class="line">${fit(a.p.last, 104, 168)}</h1><p class="role">${full(a.p)}</p></div>
         <div class="facts"><p class="big"><b>${a.p.pos}${a.p.posRank}</b><span>${a.fills}</span></p>
         ${DA.SKILL.includes(a.p.pos) ? `<p class="big"><b>${a.p.rank}</b><span>${a.p.gap >= 4 ? `Overall rank, ${a.p.gap} spots cheaper on your site` : 'Overall rank'}</span></p>` : ''}
         ${a.next ? `<p class="big"><b>${DA.pct(a.lasts)}</b><span>Chance of lasting to pick ${a.next}</span></p>` : ''}</div>
@@ -303,7 +346,7 @@
     const hot = tips[0] && r && r.teams && DA.round(now()) > 2 && DA.SKILL.includes(tips[0].p.pos) ? tips[0].p.pos : null, p = prior && prior.p;
     return `${liveTop(next || !mock() ? `${esc(who())} is picking` : 'Your team is set')}
       <div class="hold"><div class="dial">${rings('dial', [['flag', Math.max(0.02, 1 - left / Math.max(1, left + at - prev))]], 200, 22, 2, `${left} picks to go`)}<div><b>${left}</b><span>${left === 1 ? 'pick' : 'picks'} ${next ? 'until you' : 'left'}</span></div></div>
-      <div class="feed" aria-live="polite">${prior ? `<p>${DA.teamAt(prior.n) === DA.slot ? 'You' : esc(DA.manager(DA.teamAt(prior.n)))} took${p ? ' ' + esc(p.first) : ''}</p><div class="line">${fit(p ? p.last : 'Not Listed', 72, 96)}</div><p>${p ? brief(p) : ''}</p>` : `<p>First pick of the draft</p><div class="line">${fit(who() === 'You' ? 'You' : who(), 72, 96)}</div>`}</div>
+      <div class="feed" aria-live="polite">${prior ? `<div class="top"><p>${DA.teamAt(prior.n) === DA.slot ? 'You' : esc(DA.manager(DA.teamAt(prior.n)))} took${p ? ' ' + esc(p.first) : ''}</p>${p ? shot(p, 'cut') : ''}</div><div class="line">${fit(p ? p.last : 'Not Listed', 72, 96)}</div><p>${p ? brief(p) : ''}</p>` : `<p>First pick of the draft</p><div class="line">${fit(who() === 'You' ? 'You' : who(), 72, 96)}</div>`}</div>
       <div class="next">${warn ? `<div class="list">${alertRow(warn, 'l')}</div>` : hot ? `<p>${r.count[hot] || 'None'} of the ${plural(r.teams, 'team')} before you ${r.count[hot] === 1 ? 'needs' : 'need'} a ${hot}.</p>` : ''}${tips.length ? `<div class="plates">${tips.map(a => plate(a.p, a.p.pos, mini(a.chance)).replace('id="pl', 'id="hp')).join('')}</div>` : ''}</div></div>
       <div class="pad">${mock() ? `<button class="go" id="lskip" data-act="skip">${next ? 'Skip to My Pick' : 'Finish Draft'}</button>` : `<button class="go" id="llog" data-act="log">Log ${esc(who())}'s Pick</button>`}
       <div class="two"><button id="lundo" data-act="undo" class="plain" ${at ? '' : 'disabled'}>Undo Last Pick</button><button id="lend" data-act="end" class="plain">End Draft</button></div></div>`;
@@ -350,7 +393,7 @@
     const d = document.createElement('div');
     document.querySelectorAll('.stamp').forEach(e => e.remove());
     d.className = 'stamp'; d.setAttribute('role', 'status'); d.style = paint(p);
-    d.innerHTML = `<p>${mock() ? 'You drafted' : 'Welcome to the team'}</p><p class="first">${esc(p.first)}</p><div class="line">${fit(p.last, 104, 168)}</div><p>Round ${DA.round(n)}, pick ${n}</p>`;
+    d.innerHTML = `<p>${mock() ? 'You drafted' : 'Welcome to the team'}</p>${shot(p, 'cut')}<p class="first">${esc(p.first)}</p><div class="line">${fit(p.last, 104, 168)}</div><p>Round ${DA.round(n)}, pick ${n}</p>`;
     ($('#live').open ? $('#live') : document.body).append(d);
     const end = () => d.remove();
     d.onclick = end; setTimeout(end, calm.matches ? 700 : 1500);
@@ -380,7 +423,7 @@
       const wait = up && target && !gone ? DA.later(p.pos, target, DA.available(), p).likely : null, m = DA.marks[id], x = p.stat, r = DA.rules, skill = DA.SKILL.includes(p.pos);
       const by = gone ? DA.picksOf(DA.slot).concat(...Array.from({ length: DA.teams }, (_, i) => DA.picksOf(i + 1))).find(q => q.p && q.p.id === id) : null;
       const pts = x && Math.round(x[1] + x[2] * (r.ppr + (p.pos === 'TE' ? r.tePrem : 0)) + x[3] * (r.passTd - 4));
-      keepFocus(d, () => d.querySelector('.in').innerHTML = `<div class="mid"><p class="sub">${full(p)}</p>${gone || !target ? '' : `<div class="dial num">${rings('ps' + id, [['chalk', odds]], 150, 18, 2, `${DA.pct(odds)} chance of lasting to pick ${target}`)}<div><b>${DA.pct(odds)}</b></div></div><p class="sub">chance of lasting to your pick at ${target}</p>`}</div>
+      keepFocus(d, () => d.querySelector('.in').innerHTML = `<div class="mid"><p class="sub">${full(p)}</p><div class="meet">${shot(p, 'cut')}${gone || !target ? '' : `<div class="dial num">${rings('ps' + id, [['chalk', odds]], 132, 16, 2, `${DA.pct(odds)} chance of lasting to pick ${target}`)}<div><b>${DA.pct(odds)}</b></div></div>`}</div>${gone || !target ? '' : `<p class="sub">${DA.pct(odds)} chance of lasting to your pick at ${target}</p>`}</div>
         <div class="two" style="margin-bottom:14px"><button class="go alt mark" id="mk-t" data-m="t" aria-pressed="${m === 't'}">${icon('star', 20)}Target</button><button class="go alt mark" id="mk-a" data-m="a" aria-pressed="${m === 'a'}">${icon('no', 20)}Avoid</button></div>
         ${kv([skill ? ['Rank for Your League', nth(p.rank)] : null, ['Position Rank', `${p.pos} ${p.posRank}`], p.tier ? ['Tier', p.tier] : null, ['Injury', p.inj ? `<span class="pylon">${esc(p.inj)}</span>` : null], ['If You Wait', wait ? esc(wait.name) : null], ['Drafted By', by ? `${esc(DA.manager(DA.teamAt(by.n)))}, ${by.kept ? 'keeper' : 'pick ' + by.n}` : null]])}
         ${skill ? `<h2>Prices</h2>${kv([...Object.entries(p.prices).map(([k, v]) => [DA.sources[k].name, nth(v)]), p.longRank ? ['Expert Long-Term Rank', `${p.pos} ${p.longRank}`] : null, p.gap >= 4 ? [`Cheaper on ${near()}`, `<span class="turf">${p.gap} spots</span>`] : null])}` : ''}
@@ -407,7 +450,7 @@
       d.setAttribute('aria-label', t); d.querySelector('.bar h2').textContent = t;
       const list = DA.available().filter(p => (pos === 'All' || p.pos === pos) && match(p, q));
       if (log) list.sort((a, b) => a.cost - b.cost);   // most likely picks first
-      m.innerHTML = pills(pos) + `<div class="list">${list.slice(0, 60).map(p => `<button class="row" data-id="${p.id}"><span class="pos" style="${paint(p)}">${p.pos}</span><span><b>${esc(p.name)}</b><small>${brief(p)}</small></span><span class="end sub">${DA.SKILL.includes(p.pos) ? nth(p.rank) : ''}</span></button>`).join('')}${mode === 'keep' ? (list.length ? '' : '<p class="kv sub">No available player matches.</p>') : `<button class="row" data-id="" id="none"><span class="pos">${icon('plus')}</span><span><b>Player Not Listed</b><small>Counts the pick without a name</small></span><span></span></button>`}</div>${log && DA.made().length ? '<button class="plain" id="back">Undo Last Pick</button>' : ''}`;
+      m.innerHTML = pills(pos) + `<div class="list">${list.slice(0, 60).map(p => `<button class="row" data-id="${p.id}">${shot(p)}<span><b>${esc(p.name)}</b><small>${brief(p)}</small></span><span class="end sub">${DA.SKILL.includes(p.pos) ? nth(p.rank) : ''}</span></button>`).join('')}${mode === 'keep' ? (list.length ? '' : '<p class="kv sub">No available player matches.</p>') : `<button class="row" data-id="" id="none"><span class="pos">${icon('plus')}</span><span><b>Player Not Listed</b><small>Counts the pick without a name</small></span><span></span></button>`}</div>${log && DA.made().length ? '<button class="plain" id="back">Undo Last Pick</button>' : ''}`;
     };
     input.oninput = () => { q = input.value.trim().toLowerCase(); draw(); };
     m.onclick = e => {
@@ -427,7 +470,7 @@
     const s = DA.stats(t), me = t === DA.slot;
     const d = sheet(me ? 'Your Team' : DA.manager(t), `${me ? '' : `<label class="kv box"><span>Name</span><input id="tname" maxlength="18" autocomplete="off" placeholder="Team ${t}" value="${esc(DA.rules.names[t] || '')}"></label>`}
       ${DA.draft || s.mine.length ? `<div class="rc" style="padding:4px 0 20px">${rings('', trio(s), 136, 16, 2, trioText(s))}${legend(s)}</div>${active() ? `<p class="sub note">${chips(DA.wants(t))}</p>` : ''}
-      ${s.mine.length ? kv(s.mine.map(x => [x.p ? esc(x.p.name) : 'Player not listed', `${x.p ? x.p.pos + ', ' : ''}${x.kept ? 'keeper' : 'pick ' + x.n}`])) : '<p class="sub">No picks yet.</p>'}` : ''}`);
+      ${s.mine.length ? `<div class="list picks">${s.mine.map(x => `<div class="kv">${x.p ? shot(x.p) : '<i class="stripe"></i>'}<span>${x.p ? esc(x.p.name) : 'Player not listed'}<small>${x.p ? x.p.pos + ', ' : ''}${x.kept ? 'keeper' : 'pick ' + x.n}</small></span></div>`).join('')}</div>` : '<p class="sub">No picks yet.</p>'}` : ''}`);
     const i = d.querySelector('#tname');
     if (i) i.onchange = () => DA.change({ names: { ...DA.rules.names, [t]: i.value.trim() } });
   }
@@ -494,8 +537,8 @@
   }
   function sourceSheet() {
     const S = DA.sources, line = k => { const s = S[k]; return s ? [s.name, s.date ? `${s.kind === 'long' ? 'Long-term ranks' : k === 'experts' ? `${DA.season} draft ranks` : `${DA.season} prices`}, ${day(s.date)}` : `Waiting for ${DA.season}`] : null; };
-    sheet('Rankings', `${kv(['sleeper', 'espn', 'ffc', 'experts'].map(line))}<p class="sub">Your ranking blends every site that has ${DA.season} numbers, then adjusts for your scoring and lineup.${S.experts && S.experts.kind === 'long' ? ` The experts' long-term ranks count for less until their ${DA.season} draft ranks arrive.` : ''}</p>
-      <p class="sub" style="margin-top:12px">Draft prices from <a href="https://sleeper.com" target="_blank" rel="noopener">Sleeper</a> and <a href="https://fantasyfootballcalculator.com" target="_blank" rel="noopener">Fantasy Football Calculator</a>. Expert consensus from <a href="https://www.fantasypros.com" target="_blank" rel="noopener">FantasyPros</a> through <a href="https://github.com/dynastyprocess/data" target="_blank" rel="noopener">DynastyProcess</a>.</p>`);
+    sheet('Rankings', `${kv([...['sleeper', 'espn', 'ffc', 'experts'].map(line), DA.power ? ['ESPN Football Power Index', `Club strength, ${day(DA.power.date)}`] : null])}<p class="sub">Your ranking blends every site that has ${DA.season} numbers, then adjusts for your scoring and lineup.${S.experts && S.experts.kind === 'long' ? ` The experts' long-term ranks count for less until their ${DA.season} draft ranks arrive.` : ''}</p>
+      <p class="sub" style="margin-top:12px">Draft prices from <a href="https://sleeper.com" target="_blank" rel="noopener">Sleeper</a> and <a href="https://fantasyfootballcalculator.com" target="_blank" rel="noopener">Fantasy Football Calculator</a>. Expert consensus from <a href="https://www.fantasypros.com" target="_blank" rel="noopener">FantasyPros</a> through <a href="https://github.com/dynastyprocess/data" target="_blank" rel="noopener">DynastyProcess</a>. Club strength, photos and logos from <a href="https://www.espn.com/nfl/fpi" target="_blank" rel="noopener">ESPN</a>.</p>`);
   }
 
   // ---------- Draft Report ----------
@@ -507,7 +550,7 @@
       <div class="list hl"><div><span class="pos turf">${icon('up')}</span><span><b>Strongest at ${r.strong.pos}</b><small>${nth(r.strong.place)} of ${r.teams} teams</small></span></div><div><span class="pos pylon">${icon('down')}</span><span><b>Thinnest at ${t.pos}</b><small>${fix}</small></span></div></div>
       <h2>By Position</h2><div class="list strs">${r.pos.map(bar).join('')}</div><p class="sub note">Bars show your players against the best team. The dashed line is the league average.</p>
       ${r.steal || r.reach ? `<h2>Highlights</h2>${kv([r.steal ? ['Best Bargain', `${esc(r.steal.name)}, <span class="turf">+${r.steal.d}</span>`] : null, r.reach ? ['Biggest Reach', `${esc(r.reach.name)}, <span class="pylon">${r.reach.d}</span>`] : null])}` : ''}
-      <h2>Your Picks</h2><div class="list picks">${r.picks.map(p => `<div class="kv" style="${paint(p)}"><span>${esc(p.name)}<small>Round ${p.r}${p.pos ? `, ${p.pos}` : ''}${p.kept ? ', keeper' : ''}</small></span><span class="${p.d === null ? 'sub' : p.d < 0 ? 'pylon' : 'turf'}">${p.d === null ? '' : p.d > 0 ? '+' + p.d : p.d}</span></div>`).join('')}</div>
+      <h2>Your Picks</h2><div class="list picks">${r.picks.map(p => `<div class="kv" style="${paint(p)}">${DA.byId[p.id] ? shot(DA.byId[p.id]) : '<i class="stripe"></i>'}<span>${esc(p.name)}<small>Round ${p.r}${p.pos ? `, ${p.pos}` : ''}${p.kept ? ', keeper' : ''}</small></span><span class="${p.d === null ? 'sub' : p.d < 0 ? 'pylon' : 'turf'}">${p.d === null ? '' : p.d > 0 ? '+' + p.d : p.d}</span></div>`).join('')}</div>
       <h2>League</h2><div class="list">${r.table.map((x, i) => `<div class="kv"><span class="${x.me ? 'flag' : ''}">${i + 1}. ${esc(x.name)}</span><span>${Math.round(x.power * 100)}%</span></div>`).join('')}</div>
       <p class="sub note">Percentages compare each team's strength with the league average. Grades use the same rankings as the advice, so following it scores well.</p>
       <button class="plain" id="forget">Delete This Report</button>`);
@@ -528,7 +571,7 @@
     const f = id && document.getElementById(id);
     if (f) { f.focus({ preventScroll: true }); if (caret !== null) f.setSelectionRange(caret, caret); }
   }
-  const TABS = [['home', 'Summary', 'rings', home], ['rounds', 'Rounds', 'days', roundsTab], ['players', 'Players', 'players', playersTab], ['team', 'Team', 'team', teamTab], ['league', 'League', 'league', leagueTab]];
+  const TABS = [['home', 'Summary', 'rings', home], ['rounds', 'Rounds', 'days', roundsTab], ['players', 'Players', 'players', playersTab], ['nfl', 'NFL', 'ball', nflTab], ['team', 'Team', 'team', teamTab], ['league', 'League', 'league', leagueTab]];
   // The app wears the colours of the player you are looking at. The change itself fades in the stylesheet.
   function tint(el, p) {
     const [, a, b] = colors(p);
@@ -539,14 +582,14 @@
   // Names only animate once they are marked as measured, because the animation changes their width.
   const LOW = 50, HIGH = 150, sizes = {};
   function fitAll() {
-    const list = [...document.querySelectorAll('.fit:not([data-ok])')].map(el => ({ el, w: el.parentElement.clientWidth, s: +el.dataset.s, x: +el.dataset.x })).filter(o => o.w);
+    const list = [...document.querySelectorAll('.fit:not([data-ok])')].map(el => ({ el, w: el.parentElement.clientWidth, s: +el.dataset.s, x: +el.dataset.x, top: Math.min(HIGH, +el.dataset.wide || HIGH) })).filter(o => o.w);
     const put = (o, s, v) => { o.el.style.fontSize = s + 'px'; o.el.style.fontStretch = v + '%'; }, width = o => o.el.getBoundingClientRect().width;
-    const todo = list.filter(o => { o.k = [o.el.textContent, o.w, o.s, o.x].join('|'); if (!sizes[o.k]) return true; put(o, ...sizes[o.k]); });
+    const todo = list.filter(o => { o.k = [o.el.textContent, o.w, o.s, o.x, o.top].join('|'); if (!sizes[o.k]) return true; put(o, ...sizes[o.k]); });
     todo.forEach(o => put(o, o.s, LOW)); todo.forEach(o => { o.a = width(o); });
-    todo.forEach(o => put(o, o.s, HIGH)); todo.forEach(o => { o.b = width(o); o.lo = LOW; o.hi = HIGH; });
+    todo.forEach(o => put(o, o.s, o.top)); todo.forEach(o => { o.b = width(o); o.lo = LOW; o.hi = o.top; });
     const between = todo.filter(o => o.a < o.w && o.b > o.w);
     for (let i = 0; i < 7; i++) { between.forEach(o => put(o, o.s, o.mid = (o.lo + o.hi) / 2)); between.forEach(o => { if (width(o) > o.w) o.hi = o.mid; else o.lo = o.mid; }); }
-    todo.forEach(o => put(o, ...(sizes[o.k] = o.a >= o.w ? [Math.floor(o.s * o.w / o.a * 10) / 10, LOW] : o.b <= o.w ? [Math.min(o.x, Math.floor(o.s * o.w / o.b * 10) / 10), HIGH] : [o.s, o.lo])));
+    todo.forEach(o => put(o, ...(sizes[o.k] = o.a >= o.w ? [Math.floor(o.s * o.w / o.a * 10) / 10, LOW] : o.b <= o.w ? [Math.min(o.x, Math.floor(o.s * o.w / o.b * 10) / 10), o.top] : [o.s, o.lo])));
     list.forEach(o => { o.el.dataset.ok = 1; });
   }
   const finish = () => { paintRings(); fitAll(); Glass.dress(); };
@@ -556,7 +599,7 @@
     $('#app').innerHTML = `<div class="tools glass"><button class="ic" id="undo" data-act="undo" aria-label="Undo last pick">${icon('undo')}</button><button class="ic" id="set" data-act="rules" aria-label="League rules">${icon('gear')}</button></div>
       <main></main>
       <div class="dock"><button class="pill glass" id="pill" data-act="live" hidden><b></b><span></span>${icon('up', 18)}</button>
-      <nav class="tabs glass"><i class="drop"></i>${TABS.map(([k, t, i]) => `<button id="t-${k}" data-act="tab:${k}">${icon(i)}<span>${t}</span></button>`).join('')}</nav></div>`;
+      <nav class="tabs glass" style="--n:${TABS.length}"><i class="drop"></i>${TABS.map(([k, t, i]) => `<button id="t-${k}" data-act="tab:${k}">${icon(i)}<span>${t}</span></button>`).join('')}</nav></div>`;
     moveDrop = Glass.tabs($('.tabs'), i => { const t = TABS[i]; if (t && t[0] !== ui.tab) ACT.tab(t[0]); else moveDrop(TABS.findIndex(t => t[0] === ui.tab)); });
     // Scrolling down shrinks the tab bar to make room. Scrolling up brings it back.
     $('main').addEventListener('scroll', e => {
@@ -603,7 +646,7 @@
     if (mine && mine.p) stamp(mine.p, mine.n);
   }
   const ACT = {
-    tab: v => { if (v === ui.tab) return $('main').scrollTo({ top: 0, behavior: calm.matches ? 'auto' : 'smooth' }); ui.tab = v; render(); }, pos: v => { ui.pos = v; render(); }, list: v => { ui.list = v; render(); }, round: v => { ui.round = +v; render(); },
+    tab: v => { if (v === ui.tab) return $('main').scrollTo({ top: 0, behavior: calm.matches ? 'auto' : 'smooth' }); ui.tab = v; render(); }, pos: v => { ui.pos = v; render(); }, spot: v => { ui.spot = v; render(); }, list: v => { ui.list = v; render(); }, round: v => { ui.round = +v; render(); },
     gaps: () => { ui.tab = 'players'; ui.list = 'gaps'; ui.pos = 'All'; render(); }, only: v => { ui.live = false; ui.tab = 'players'; ui.list = 'ranks'; ui.pos = v; render(); },
     slot: v => DA.change({ slot: (DA.slot - 1 + +v + DA.teams) % DA.teams + 1 }), page: v => show(+v, true),
     player: playerSheet, team: v => teamSheet(+v), draft: v => DA.pick(v), any: () => picker('any'), log: () => picker('log'), skip: () => DA.skip(), undo: () => DA.undo(),

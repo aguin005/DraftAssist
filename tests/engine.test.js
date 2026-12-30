@@ -112,6 +112,22 @@ test('price gaps compare your site with the others', () => {
   DA.change({ site: 'other' }); assert.equal(DA.gaps().length, 0, 'no gaps without a price list for your site');
 });
 
+test('clubs: every club shows its eight starters, and a taken player stays in his spot', () => {
+  fresh({});
+  const list = DA.clubs();
+  assert.equal(list.length, new Set(list.map(c => c.team)).size);
+  assert.ok(!list.some(c => c.team === 'FA'), 'free agents are not a club');
+  assert.deepEqual(list[0].line.map(x => x.slot), ['QB1', 'WR1', 'WR2', 'TE', 'RB1', 'RB2', 'K', 'DEF']);
+  for (const c of list) {
+    const [one, two] = ['RB1', 'RB2'].map(k => c.line.find(x => x.slot === k).p);
+    if (one && two) assert.ok(one.rank < two.rank, 'the first running back ranks higher');
+    for (const x of c.line) if (x.p) assert.equal(x.p.team, c.team);
+  }
+  const p = DA.players[0], where = () => DA.clubs().find(c => c.team === p.team).line.findIndex(x => x.p && x.p.id === p.id), before = where();
+  DA.start('real', 1); DA.pick(p.id);
+  assert.ok(DA.taken().has(p.id)); assert.equal(where(), before);
+});
+
 test('logging: unlisted players, undo and changes during a draft', () => {
   fresh({ slot: 4 }); DA.start('real');
   DA.pick(DA.players[0].id); DA.pick(''); DA.pick(DA.players[0].id);
@@ -123,6 +139,7 @@ test('logging: unlisted players, undo and changes during a draft', () => {
 
 test("today's numbers load and carry a full draft", () => {
   DA.load(read('../data/players.json'));
+  assert.equal(DA.clubs().length, 32);
   for (const rules of [{}, { teams: 14, slot: 1, ppr: 0.5, lineup: { SF: 1 } }]) {
     fresh(rules); play();
     assert.ok(DA.done());

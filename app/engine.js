@@ -95,7 +95,7 @@ const DA = (() => {
       const kd = p.pos === 'K' || p.pos === 'DEF', v0 = kd ? 1.5 * Math.exp(-0.01 * cost[p.id]) : 180 * Math.exp(-0.027 * (base[p.id] - 1)), b = kd ? null : bonus(p);
       const range = p.experts && p.experts[2] !== null ? { sd: p.experts[2], best: p.experts[3], worst: p.experts[4] } : { sd: 0 };
       return {
-        id: p.id, name: p.name, first: bare.slice(0, cut), last: bare.slice(cut + 1), pos: p.pos, team: p.team, inj: p.inj || '', exp: p.exp, stat: p.last || null,
+        id: p.id, name: p.name, first: bare.slice(0, cut), last: bare.slice(cut + 1), pos: p.pos, team: p.team, pic: p.pic || null, inj: p.inj || '', exp: p.exp, stat: p.last || null,
         val: b === null ? v0 : Math.max(v0 * 0.3, v0 + b - extra[p.pos]), cost: cost[p.id], ...range,
         prices: Object.fromEntries(have.filter(k => by[k][p.id] && !(long && k === 'experts')).map(k => [k, by[k][p.id]])),
         longRank: longRank[p.id] || null, site: siteRank[p.id] || null, rest: restRank[p.id] || null, gap: siteRank[p.id] && restRank[p.id] ? siteRank[p.id] - restRank[p.id] : 0
@@ -115,6 +115,17 @@ const DA = (() => {
     }
     memo = {};
   }
+
+  // Every club with its starters, strongest club first. A club's RB1 is its running back who ranks highest for your league.
+  const LINE = ['QB', 'WR', 'WR', 'TE', 'RB', 'RB', 'K', 'DEF'];
+  const clubs = () => cached('clubs', () => {
+    const by = {}, two = pos => LINE.filter(x => x === pos).length > 1;
+    for (const p of players) if (p.team !== 'FA') ((by[p.team] = by[p.team] || {})[p.pos] = by[p.team][p.pos] || []).push(p);
+    return Object.keys(by).map(team => {
+      const [rank, fpi, off] = (data.clubs || {})[team] || [99, null, null], n = {};
+      return { team, rank, fpi, off, line: LINE.map(pos => { n[pos] = (n[pos] || 0) + 1; return { pos, slot: pos + (two(pos) || pos === 'QB' ? n[pos] : ''), p: (by[team][pos] || [])[n[pos] - 1] || null }; }) };
+    }).sort((a, b) => a.rank - b.rank || (a.team < b.team ? -1 : 1));
+  });
 
   // ---------- draft order ----------
   // Keepers sit in their round from the start. Everything else is made in order.
@@ -309,7 +320,7 @@ const DA = (() => {
       id: s.draft && s.draft.id, at: s.draft && s.draft.at, kind: s.draft && s.draft.kind, teams: s.rules.teams, slot: me, format: format(), season: data.season,
       grade: (GRADES.find(g => score >= g[0]) || [0, 'D'])[1], place: place(all.map(x => x.power), mine.power), rings: { starters: mine.starters, spots: mine.spots, value: mine.value, bench: mine.bench, seats: mine.seats },
       pos, strong: sorted[0], thin: sorted[sorted.length - 1], steal, reach,
-      picks: picksOf(me).map(x => ({ n: x.n, r: round(x.n), name: x.p ? x.p.name : 'Player not listed', pos: x.p ? x.p.pos : '', team: x.p ? x.p.team : '', kept: x.kept, d: x.p && SKILL.includes(x.p.pos) && !x.kept ? x.n - x.p.rank : null })),
+      picks: picksOf(me).map(x => ({ n: x.n, r: round(x.n), id: x.p ? x.p.id : '', name: x.p ? x.p.name : 'Player not listed', pos: x.p ? x.p.pos : '', team: x.p ? x.p.team : '', kept: x.kept, d: x.p && SKILL.includes(x.p.pos) && !x.kept ? x.n - x.p.rank : null })),
       table: T.map(t => ({ name: manager(t), me: t === me, power: all[t - 1].power / (mean(all.map(x => x.power)) || 1) })).sort((a, b) => b.power - a.power)
     };
   }
@@ -338,9 +349,9 @@ const DA = (() => {
   return {
     POS, SKILL, SITES, SPOTS,
     get players() { return players; }, get byId() { return byId; }, get rules() { return s.rules; }, get marks() { return s.marks; }, get draft() { return s.draft; }, get history() { return s.history; },
-    get season() { return data.season; }, get built() { return data.built; }, get sources() { return data.sources; }, get teams() { return s.rules.teams; }, get slot() { return s.rules.slot; },
+    get season() { return data.season; }, get built() { return data.built; }, get sources() { return data.sources; }, get power() { return data.power || null; }, get teams() { return s.rules.teams; }, get slot() { return s.rules.slot; },
     rounds, spots, total, current, done, round, spot, teamAt, pickNo, myPicks, myTurn, myNext, myAfter, untilMe, manager, picksOf, taken, available, recent, made, order, kept,
-    roster, counts, need, fills, wants, rivals, lasts, pct, later, advise, plan, alerts, gaps, stats, report, format, twoQB, worth,
+    clubs, roster, counts, need, fills, wants, rivals, lasts, pct, later, advise, plan, alerts, gaps, stats, report, format, twoQB, worth,
     on(f) { subs.push(f); },
     seed(n) { seed = n; },
     load(d) {
