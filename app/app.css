@@ -176,6 +176,7 @@ svg.rings{display:block}
 .both #undo{width:44px;opacity:1}
 #app::after{content:'';position:absolute;inset:0 0 auto;height:calc(env(safe-area-inset-top,0px) + 74px);z-index:2;background:linear-gradient(color-mix(in oklab,var(--n1) 70%,rgba(5,7,12,.8)) 20%,transparent);opacity:0;transition:opacity .3s;pointer-events:none}
 .scrolled::after{opacity:1!important}
+@media(min-width:481px){.dock::before,#app::after{-webkit-mask:linear-gradient(90deg,transparent,#000 24px calc(100% - 24px),transparent);mask:linear-gradient(90deg,transparent,#000 24px calc(100% - 24px),transparent)}}
 
 /* ---------- liquid glass ---------- */
 /* Two layers: ::before blurs and lights what is behind, ::after is the bright rim. The light is the
