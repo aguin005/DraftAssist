@@ -91,7 +91,7 @@ Photos and logos belong to ESPN, Sleeper, the NFL and its teams. The app links t
 
 The app moves to the next season by itself, as soon as Sleeper opens leagues for it and has prices. Your league rules, targets, avoids and past reports stay. Last season's draft and keepers are cleared, so add your new keepers before you draft.
 
-Check one thing in early August: open the app, scroll to the bottom of **Summary** and look at **Rankings updated**. During draft season the date should be today or yesterday. If it is older, open **Actions > Update rankings and site** in the repository. Tap **Enable workflow** if GitHub shows that button, then **Run workflow**. GitHub pauses scheduled jobs in a public repository that has had no activity for 60 days. The weekly update normally prevents that by saving new numbers.
+Check one thing in early August: open the app, scroll to the bottom of **Summary** and read the **Rankings updated** line. During draft season it should say today or yesterday. If the rankings are late, the line turns yellow and says how many days old they are. In that case, open **Actions > Update rankings and site** in the repository. Tap **Enable workflow** if GitHub shows that button, then **Run workflow**. GitHub pauses scheduled jobs in a public repository that has had no activity for 60 days. The weekly update normally prevents that by saving new numbers.
 
 ## For developers
 
@@ -117,7 +117,9 @@ python3 scripts/build_data.py
 ```
 
 - `app/engine.js` holds the draft logic: rankings, odds, advice, rival needs, alerts and the report.
-- `app/app.js` and `app/app.css` hold the screens.
+- `app/app.js` and `app/app.css` hold the screens. Every color, type size, corner and fade is a named token at the top of `app/app.css`, so change it there.
 - `app/glass.js` bends, lights and moves the liquid glass.
 - `icons/` holds the home screen icons, and `docs/` holds the icon in this README.
+- `og.png` is the picture people see when you share the link. It is made from `docs/share.html`, which explains how to redo it.
+- `tests/polish.test.js` fails if a stray color, tiny text, a harsh fade or a missing link preview slips in.
 - `mockups/` holds the three early layouts this app grew out of.

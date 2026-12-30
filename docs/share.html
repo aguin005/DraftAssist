@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<!-- The picture a shared link shows. It uses the app's own colors and type.
+     To redo it: serve the project, open docs/share.html in a 1200 by 630 window, and save the screen as og.png. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>DraftAssist share picture</title>
+<link rel="stylesheet" href="../app/app.css">
+<style>
+:root{--n1:#0a4f7d;--n2:#ff7a45}
+body{display:flex;flex-direction:column;justify-content:space-between;width:1200px;height:630px;padding:60px 64px 58px}
+/* No grain here, so the file stays small enough for chat apps. */
+.field{background:radial-gradient(70% 60% at 106% -10%,var(--fade)),linear-gradient(178deg,var(--c1) 34%,color-mix(in oklab,var(--c1) 46%,var(--ink)) 100%)}
+header{display:flex;justify-content:space-between;align-items:flex-start}
+header img{width:150px;height:150px;border-radius:34px;box-shadow:0 14px 40px var(--shade)}
+.ring{position:relative;width:250px;height:250px;margin:-8px 4px 0 0}
+.ring svg{width:100%;height:100%}
+.ring b{position:absolute;inset:0;display:grid;place-items:center;font:700 66px/1 var(--show)}
+h1{margin:0 0 0 -5px;font:700 178px/1 var(--show);font-stretch:96.2%;letter-spacing:-.015em;white-space:nowrap}
+p{margin:14px 0 0;font-size:47px;line-height:1.2;font-weight:500}
+</style>
+</head>
+<body>
+<div class="field"></div>
+<header>
+  <img src="../icons/icon.svg" alt="">
+  <div class="ring"><svg viewBox="0 0 250 250"><circle cx="125" cy="125" r="108" fill="none" style="stroke:var(--mute)" stroke-width="30"/><circle cx="125" cy="125" r="108" fill="none" style="stroke:var(--flag)" stroke-width="30" stroke-linecap="round" pathLength="100" stroke-dasharray="92 100" transform="rotate(-90 125 125)"/></svg><b>92%</b></div>
+</header>
+<div><h1>DraftAssist</h1><p>Know who to draft when your pick comes up.</p></div>
+</body>
+</html>
