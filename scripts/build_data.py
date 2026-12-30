@@ -120,7 +120,12 @@ def espn(season, by_espn, names):
         ranks = p.get('draftRanksByRankType') or {}
         pid = by_espn.get(str(p['id'])) or names.get((norm(p['fullName']), pos))
         if pid and pos:
-            out[pid] = [(ranks.get('STANDARD') or {}).get('rank') or None, (ranks.get('PPR') or {}).get('rank') or None, round(price, 1) if price and price < 170 else None]
+            spots = [(ranks.get(k) or {}).get('rank') for k in ('STANDARD', 'PPR', 'SUPERFLEX')]
+            out[pid] = [r if r and r <= 500 else None for r in spots] + [round(price, 1) if price and price < 170 else None]
+    # Outside draft season the average pick is a placeholder for nearly everyone. Then ESPN's own ranks are the price.
+    if sum(1 for v in out.values() if v[3]) < 100:
+        for v in out.values():
+            v[3] = None
     if sum(1 for v in out.values() if v[1]) < 100:
         raise ValueError(f'no {season} ranks yet')
     return out, {'date': date.today().isoformat()}
@@ -183,7 +188,7 @@ def main():
 
     def best(pid):
         vals = [v for v in (found.get('sleeper', {}).get(pid) or []) if v]
-        for key, cut in (('experts', 2), ('ffc', 4), ('espn', 2)):
+        for key, cut in (('experts', 2), ('ffc', 4), ('espn', 3)):
             vals += [v for v in (found.get(key, {}).get(pid) or [])[:cut] if v]
         return min(vals, default=999)
     ranked = sorted((pid for pid in people if best(pid) < 999), key=best)

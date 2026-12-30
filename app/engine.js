@@ -33,7 +33,7 @@ const DA = (() => {
     if (!src || !src.date) return null;
     const ppr = s.rules.ppr;
     if (key === 'experts') return p => p.experts ? p.experts[twoQB() ? 1 : 0] || p.experts[0] : null;
-    if (key === 'espn') return p => p.espn ? p.espn[2] || (ppr === 0 ? p.espn[0] : p.espn[1]) : null;
+    if (key === 'espn') return p => p.espn ? (twoQB() ? p.espn[2] : p.espn[3] || p.espn[ppr === 0 ? 0 : 1]) : null;
     const col = ppr === 0 ? 0 : ppr === 1 ? 2 : 1, one = p => p[key] ? p[key][col] : null;
     if (!twoQB()) return one;
     // Two-quarterback prices come in one scoring format, so the order of everyone
