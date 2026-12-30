@@ -91,7 +91,7 @@
   const code = n => `${DA.round(n)}.${String(DA.spot(n)).padStart(2, '0')}`;   // round 3, fifth pick reads 3.05
   const site = () => DA.SITES[DA.rules.site];
   const where = () => !DA.draft ? `${DA.season} Season` : DA.done() ? 'Draft complete' : `${mock() ? 'Mock, ' : ''}Round ${DA.round(now())}, Pick ${now()}`;
-  const nav = title => `<div class="nav"><div><p>${where()}</p><h1>${title}</h1></div>${DA.draft && DA.made().length ? `<button class="ic" id="undo" data-act="undo" aria-label="Undo last pick">${icon('undo')}</button>` : ''}<button class="ic" id="set" data-act="rules" aria-label="League rules">${icon('gear')}</button></div>`;
+  const nav = title => `<div class="nav"><div><p>${where()}</p><h1>${title}</h1></div></div>`;
   const tag = p => DA.marks[p.id] === 't' ? `<i class="tag flag" title="Target">${icon('star', 15)}</i>` : DA.marks[p.id] === 'a' ? `<i class="tag" title="Avoid">${icon('no', 15)}</i>` : '';
   const row = (p, end = '', sub = brief(p), extra = '') => `<button class="row${DA.marks[p.id] === 'a' ? ' dim' : ''}" id="r${p.id}${extra}" data-act="player:${p.id}"><span class="pos" style="${paint(p)}">${p.pos}</span><span><b>${esc(p.name)}${tag(p)}</b><small>${sub}</small></span><span class="end">${end}</span></button>`;
   // The colours of a player's club, for anything that belongs to him.
@@ -225,8 +225,8 @@
 
   // ---------- Players ----------
   const match = (p, q) => (p.name + ' ' + club(p) + ' ' + p.team).toLowerCase().includes(q);
-  const pills = pos => `<div class="pills">${['All', ...DA.POS].map(x => `<button id="p${x}" data-act="pos:${x}" aria-pressed="${x === pos}">${x}</button>`).join('')}</div>`;
-  const seg = (id, items, on) => `<div class="seg" role="group">${items.map(([v, t]) => `<button id="${id}-${v}" data-act="${id}:${v}" aria-pressed="${String(v) === String(on)}">${t}</button>`).join('')}</div>`;
+  const pills = pos => { const all = ['All', ...DA.POS]; return `<div class="seg pills" data-k="pos" style="--n:${all.length};--at:${all.indexOf(pos)}"><i class="thumb"></i>${all.map(x => `<button id="p${x}" data-act="pos:${x}" aria-pressed="${x === pos}">${x}</button>`).join('')}</div>`; };
+  const seg = (id, items, on) => `<div class="seg" role="group" data-k="${id}" style="--n:${items.length};--at:${items.findIndex(x => String(x[0]) === String(on))}"><i class="thumb"></i>${items.map(([v, t]) => `<button id="${id}-${v}" data-act="${id}:${v}" aria-pressed="${String(v) === String(on)}">${t}</button>`).join('')}</div>`;
   const field = (id = '', v = '') => `<label class="find">${icon('find', 20)}<input class="q" ${id ? `id="${id}"` : ''} type="search" autocomplete="off" enterkeyhint="search" placeholder="Search" aria-label="Search players" value="${esc(v)}"></label>`;
   function playersTab() {
     const target = DA.myTurn() && DA.draft ? DA.myAfter() : DA.myNext(), ok = p => (ui.pos === 'All' || p.pos === ui.pos) && match(p, ui.q);
@@ -281,7 +281,7 @@
   }
 
   // ---------- Live ----------
-  const liveTop = text => `<div class="head"><p class="big flag"><b>${code(now())}</b><span>${text}</span></p><button class="ic" id="shut" data-act="shut" aria-label="Close Live">${icon('shut')}</button></div>`;
+  const liveTop = text => `<div class="head"><p class="big flag"><b>${code(now())}</b><span>${text}</span></p><button class="ic glass" id="shut" data-act="shut" aria-label="Close Live">${icon('shut')}</button></div>`;
   function liveUp() {
     const tips = DA.advise(5), warn = DA.alerts()[0];
     ui.page = Math.min(ui.page, tips.length - 1);
@@ -293,9 +293,9 @@
         ${a.next ? `<p class="big"><b>${DA.pct(a.lasts)}</b><span>Chance of lasting to pick ${a.next}</span></p>` : ''}</div>
         <p class="wait">${a.wait ? 'If you wait, expect ' + stop(esc(a.wait.name)) : a.next ? '' : 'This is your last pick.'}</p></section>`).join('')}</div>
       <div class="dots">${tips.map((a, i) => `<button data-act="page:${i}" id="dot${i}" aria-label="Suggestion ${i + 1}: ${esc(a.p.name)}" ${i === ui.page ? 'aria-current="true"' : ''}><i></i></button>`).join('')}</div>
-      <div class="ctl"><button id="lundo" data-act="undo" ${DA.made().length ? '' : 'disabled'}><span>${icon('undo')}</span>Undo</button>
-      <button class="main" id="ldraft" data-act="draft:${p.id}" aria-label="Draft ${esc(p.name)}"><span>${icon('check')}</span>Draft</button>
-      <button id="lany" data-act="any"><span>${icon('find')}</span>Other</button></div>`;
+      <div class="ctl"><button id="lundo" data-act="undo" ${DA.made().length ? '' : 'disabled'}><span class="glass">${icon('undo')}</span>Undo</button>
+      <button class="main" id="ldraft" data-act="draft:${p.id}" aria-label="Draft ${esc(p.name)}"><span class="glass gold">${icon('check')}</span>Draft</button>
+      <button id="lany" data-act="any"><span class="glass">${icon('find')}</span>Other</button></div>`;
   }
   function liveHold() {
     const n = DA.untilMe(), next = DA.myNext(), made = DA.order(), at = DA.made().length, left = next ? n : made.length - at;
@@ -310,7 +310,7 @@
   }
   function liveEnd() {
     const r = DA.report(), s = r.rings;
-    return `<div class="head"><p class="big flag"><span>Draft complete</span></p><button class="ic" id="shut" data-act="shut" aria-label="Close Live">${icon('shut')}</button></div>
+    return `<div class="head"><p class="big flag"><span>Draft complete</span></p><button class="ic glass" id="shut" data-act="shut" aria-label="Close Live">${icon('shut')}</button></div>
       <div class="hold fin"><div class="feed"><p>${nth(r.place)} of ${r.teams} teams</p><div class="line">${fit(r.grade, 200, 300)}</div></div><div class="rc">${rings('end', trio(s), 150, 18, 2, trioText(s))}${legend(s)}</div></div>
       <div class="pad"><button class="go" id="lrep" data-act="report:${r.id}">See Draft Report</button><button id="lundo" data-act="undo" class="plain">Undo Last Pick</button></div>`;
   }
@@ -363,7 +363,7 @@
     d.className = 'sheet';
     d.setAttribute('aria-label', title);
     d.innerHTML = `<div class="bar"><h2>${esc(title)}</h2><button class="ic" data-x aria-label="Close">${icon('close')}</button></div><div class="in">${body}</div>`;
-    d.addEventListener('click', e => { if (e.target === d || e.target.closest('[data-x]')) d.close(); });
+    d.addEventListener('click', e => { if (e.target === d || e.target.closest('button[data-x]')) d.close(); });
     d.onclose = () => { d.remove(); if (after) after(); };
     document.body.append(d); d.showModal(); finish();
     return d;
@@ -524,6 +524,7 @@
   function keepFocus(root, change) {
     const a = document.activeElement, id = a && root.contains(a) ? a.id : null, caret = id === 'q' ? a.selectionStart : null;
     change();
+    Glass.dress();
     const f = id && document.getElementById(id);
     if (f) { f.focus({ preventScroll: true }); if (caret !== null) f.setSelectionRange(caret, caret); }
   }
@@ -548,18 +549,43 @@
     todo.forEach(o => put(o, ...(sizes[o.k] = o.a >= o.w ? [Math.floor(o.s * o.w / o.a * 10) / 10, LOW] : o.b <= o.w ? [Math.min(o.x, Math.floor(o.s * o.w / o.b * 10) / 10), HIGH] : [o.s, o.lo])));
     list.forEach(o => { o.el.dataset.ok = 1; });
   }
-  const finish = () => { paintRings(); fitAll(); };
-  let shown = 0;
+  const finish = () => { paintRings(); fitAll(); Glass.dress(); };
+  let shown = 0, moveDrop, lastY = 0;
+  // The floating controls stay on the page while the screens change behind them, so the glass can move.
+  function shell() {
+    $('#app').innerHTML = `<div class="tools glass"><button class="ic" id="undo" data-act="undo" aria-label="Undo last pick">${icon('undo')}</button><button class="ic" id="set" data-act="rules" aria-label="League rules">${icon('gear')}</button></div>
+      <main></main>
+      <div class="dock"><button class="pill glass" id="pill" data-act="live" hidden><b></b><span></span>${icon('up', 18)}</button>
+      <nav class="tabs glass"><i class="drop"></i>${TABS.map(([k, t, i]) => `<button id="t-${k}" data-act="tab:${k}">${icon(i)}<span>${t}</span></button>`).join('')}</nav></div>`;
+    moveDrop = Glass.tabs($('.tabs'), i => { const t = TABS[i]; if (t && t[0] !== ui.tab) ACT.tab(t[0]); else moveDrop(TABS.findIndex(t => t[0] === ui.tab)); });
+    // Scrolling down shrinks the tab bar to make room. Scrolling up brings it back.
+    $('main').addEventListener('scroll', e => {
+      const m = e.target, y = m.scrollTop, d = y - lastY;
+      $('#app').classList.toggle('scrolled', y > 8);
+      if (Math.abs(d) < 5 || y > m.scrollHeight - m.clientHeight - 4) return;   // ignore the bounce at the end
+      lastY = y; $('#app').classList.toggle('small', d > 0 && y > 60);
+    }, { passive: true });
+  }
+  function floating() {
+    const on = active(), undo = !!DA.draft && DA.made().length > 0, pill = $('#pill');
+    $('.tools').classList.toggle('both', undo); $('#undo').inert = !undo;
+    pill.hidden = !on; $('#app').classList.toggle('drafting', on);
+    if (on) {
+      pill.classList.toggle('gold', DA.myTurn());
+      pill.children[0].textContent = code(now());
+      pill.children[1].textContent = DA.myTurn() ? 'Your pick' : DA.myNext() ? `${plural(DA.untilMe(), 'pick')} until you` : 'Your team is set';
+    }
+    TABS.forEach(([k], i) => { const b = $('#t-' + k); if (k === ui.tab) { b.setAttribute('aria-current', 'page'); moveDrop(i); } else b.removeAttribute('aria-current'); });
+  }
   function render() {
     if (ui.live && DA.draft && $('#live').open) { renderLive(); return finish(); }   // the tabs behind it can wait
     document.body.classList.toggle('intro', !shown++);   // the opening plays once
-    const app = $('#app'), old = app.querySelector('main'), y = old && old.dataset.tab === ui.tab ? old.scrollTop : 0;
-    keepFocus(app, () => {
-      app.innerHTML = `<main data-tab="${ui.tab}">${TABS.find(t => t[0] === ui.tab)[3]()}</main>
-        ${active() ? `<button class="pill" id="pill" data-act="live"><i></i><b>${code(now())}</b><span>${DA.myTurn() ? 'Your pick' : DA.myNext() ? `${plural(DA.untilMe(), 'pick')} until you` : 'Your team is set'}</span>${icon('up', 18)}</button>` : ''}
-        <nav class="tabs">${TABS.map(([k, t, i]) => `<button id="t-${k}" data-act="tab:${k}" ${k === ui.tab ? 'aria-current="page"' : ''}>${icon(i)}${t}</button>`).join('')}</nav>`;
-      app.querySelector('main').scrollTop = y;
-    });
+    if (!moveDrop) shell();
+    const main = $('main'), same = main.dataset.tab === ui.tab, y = same ? main.scrollTop : 0;
+    keepFocus(main, () => { main.dataset.tab = ui.tab; main.innerHTML = TABS.find(t => t[0] === ui.tab)[3](); main.scrollTop = y; });
+    lastY = main.scrollTop;
+    if (!same) $('#app').classList.remove('small', 'scrolled');
+    floating();
     const s = $('.strip'), b = document.getElementById('rd' + ui.round);
     if (s && b) s.scrollLeft = b.offsetLeft - s.offsetLeft - s.clientWidth / 2 + 25;
     tint(document.documentElement, ui.face);
@@ -577,7 +603,7 @@
     if (mine && mine.p) stamp(mine.p, mine.n);
   }
   const ACT = {
-    tab: v => { ui.tab = v; render(); }, pos: v => { ui.pos = v; render(); }, list: v => { ui.list = v; render(); }, round: v => { ui.round = +v; render(); },
+    tab: v => { if (v === ui.tab) return $('main').scrollTo({ top: 0, behavior: calm.matches ? 'auto' : 'smooth' }); ui.tab = v; render(); }, pos: v => { ui.pos = v; render(); }, list: v => { ui.list = v; render(); }, round: v => { ui.round = +v; render(); },
     gaps: () => { ui.tab = 'players'; ui.list = 'gaps'; ui.pos = 'All'; render(); }, only: v => { ui.live = false; ui.tab = 'players'; ui.list = 'ranks'; ui.pos = v; render(); },
     slot: v => DA.change({ slot: (DA.slot - 1 + +v + DA.teams) % DA.teams + 1 }), page: v => show(+v, true),
     player: playerSheet, team: v => teamSheet(+v), draft: v => DA.pick(v), any: () => picker('any'), log: () => picker('log'), skip: () => DA.skip(), undo: () => DA.undo(),

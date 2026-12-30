@@ -66,6 +66,8 @@ Start a **Mock Draft** and the app plays the other managers. Start a **Real Draf
 
 The app wears the colors of the player you are looking at, and sets his name as wide as the screen, like the plate on a jersey. The 32 club color pairs are in `app/clubs.js`, each adjusted so text stays readable. White is for names and odds, green for value, blue for the bench, and yellow for the clock and what to tap next.
 
+The controls that float over the page are liquid glass: the tab bar, the draft bar, the top buttons and the Live controls. Hold the tab bar and slide to move between tabs. It shrinks as you scroll down and grows back as you scroll up. Chrome also bends what passes behind the edges, while iPhones show the blur and light without the bending. The glass turns solid if your device is set to reduce transparency or raise contrast.
+
 The typefaces are [Anybody](https://github.com/Etcetera-Type-Co/Anybody) and [Mona Sans](https://github.com/github/mona-sans), both under the SIL Open Font License, which is included in `app/fonts`.
 
 ## Where the numbers come from
@@ -104,5 +106,6 @@ python3 scripts/build_data.py
 
 - `app/engine.js` holds the draft logic: rankings, odds, advice, rival needs, alerts and the report.
 - `app/app.js` and `app/app.css` hold the screens.
+- `app/glass.js` bends, lights and moves the liquid glass.
 - `icons/` holds the home screen icons, and `docs/` holds the icon in this README.
 - `mockups/` holds the three early layouts this app grew out of.
