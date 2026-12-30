@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rounds layout</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="shared/app.css">
+<style>
+/* The week strip from a fitness app, with a ring for every round. */
+.strip{display:flex;gap:2px;overflow-x:auto;scrollbar-width:none;margin:0 -16px 6px;padding:2px 12px}
+.strip::-webkit-scrollbar{display:none}
+.strip button{flex:0 0 50px;display:grid;justify-items:center;gap:6px;padding:4px 0}
+.strip span{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-size:15px;font-weight:600;color:var(--gray)}
+.strip [aria-current] span{background:#fff;color:#000}
+.hero{position:relative;width:212px;margin:10px auto 14px}
+.hero div{position:absolute;inset:0;display:grid;place-content:center;text-align:center}
+.hero b{font:600 50px/1 var(--round);letter-spacing:-.03em}
+.name{text-align:center;margin-bottom:16px}
+.name h2{margin:0 0 2px;font-size:28px}
+.odds{display:flex;align-items:flex-end;gap:3px;height:96px;border-bottom:1px solid var(--line)}
+.odds i{flex:1;border-radius:3px 3px 0 0;background:#5b4a80;min-height:2px}
+.odds .me{background:var(--purple)}
+.ax{display:flex;justify-content:space-between;font-size:13px;color:var(--gray);margin-top:6px}
+.slot{display:flex;align-items:center;justify-content:space-between;padding:10px 10px 10px 16px}
+.slot b{font-weight:600}
+.slot small{display:block;font-size:15px;color:var(--gray)}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script src="shared/players.js"></script>
+<script src="shared/engine.js"></script>
+<script src="shared/app.js"></script>
+<script>
+{
+  const { esc, nth, icon, rings, mini, nav, row, club } = App;
+  let sel = 1, count = -1;
+
+  function home() {
+    const plan = DA.plan(6), mine = DA.picksOf(DA.slot);
+    if (DA.picks.length !== count) { count = DA.picks.length; sel = Math.min(DA.ROUNDS, mine.length + 1); }
+    const made = r => mine.find(x => DA.round(x.n) === r), ahead = r => plan.find(x => x.round === r);
+    const strip = Array.from({ length: DA.ROUNDS }, (_, i) => {
+      const r = i + 1, a = ahead(r), m = made(r), v = m ? 1 : a && a.options[0] ? a.options[0].chance : 0;
+      return `<button id="rd${r}" data-act="round:${r}" ${r === sel ? 'aria-current="true"' : ''} aria-label="Round ${r}, ${m ? 'drafted ' + esc(m.p.name) : 'odds ' + DA.pct(v)}"><span>${r}</span>${mini(v, m ? 'lime' : 'purple', '', 36, 6)}</button>`;
+    }).join('');
+    const slot = DA.picks.length ? '' : `<div class="card slot"><span><b>Draft Position</b><small>${DA.teams} teams, picks ${DA.myPicks().slice(0, 3).join(', ')}</small></span><span class="step"><button id="less" data-act="slot:-1" aria-label="Earlier position">&minus;</button><output>${DA.slot}</output><button id="more" data-act="slot:1" aria-label="Later position">+</button></span></div>`;
+    return `${nav('Rounds')}${slot}<div class="strip">${strip}</div>${detail(made(sel), ahead(sel))}`;
+  }
+  function detail(m, a) {
+    if (m) {
+      const d = m.n - m.p.rank;
+      return `<div class="hero">${rings('hero', [['lime', 1]], 212, 25, 2, 'Pick made')}<div class="lime">${icon('check', 86)}</div></div>
+        <div class="name"><h2>${esc(m.p.name)}</h2><p class="sub">Drafted at pick ${m.n}</p></div>
+        <div class="list"><div class="kv"><span>Position</span><span>${m.p.pos} ${m.p.posRank}, ${club(m.p)}</span></div><div class="kv"><span>Expert Rank</span><span>${nth(m.p.rank)}</span></div><div class="kv"><span>Value</span><span class="${d < 0 ? 'pink' : 'lime'}">${d > 0 ? `${d} ${d === 1 ? 'pick' : 'picks'} late` : d < 0 ? `${-d} ${d === -1 ? 'pick' : 'picks'} early` : 'Right on rank'}</span></div></div>${foot()}`;
+    }
+    if (!a || !a.options[0]) return `<p class="sub">No targets for this round.</p>${foot()}`;
+    const live = DA.myTurn() && a.n === DA.current(), top = a.options[0], p = top.p, next = DA.myAfter(), odds = live ? 1 - (next ? DA.lasts(p, next) : 0) : top.chance;
+    return `<div class="hero">${rings('hero', [[live ? 'yellow' : 'purple', odds]], 212, 25, 2, `${DA.pct(odds)} chance`)}<div><b>${DA.pct(odds)}</b><span class="sub">${live ? 'odds of being' : 'to be there'}<br>${live ? `gone by pick ${next || DA.total()}` : `at pick ${a.n}`}</span></div></div>
+      <div class="name"><h2>${esc(p.name)}</h2><p class="sub">${p.pos}, ${club(p)}. ${a.fills}.</p></div>
+      ${foot(live ? p : null)}
+      ${chart(p, live ? next || DA.total() : a.n)}
+      <h2>${live ? 'Also Consider' : 'More Targets'}</h2><div class="list">${a.options.slice(1).map(o => row(o.p, mini(live && next ? DA.lasts(o.p, next) : o.chance))).join('')}</div>`;
+  }
+  const foot = p => DA.done() ? '' : p ? `<button class="go" id="draft" data-act="draft:${p.id}" style="margin-bottom:14px">Draft ${esc(p.last)}</button>`
+    : DA.myTurn() ? `<button class="go" id="mine" data-act="round:${DA.round(DA.current())}" style="margin-bottom:14px">You Are Up</button>`
+    : `<div style="margin-bottom:14px">${DA.picks.length ? App.waiting() : '<button class="go" id="skip" data-act="skip">Start Draft</button>'}</div>`;
+  // How this player's odds fade from pick to pick.
+  function chart(p, n) {
+    const from = DA.myTurn() && n === DA.myAfter() ? DA.current() : Math.max(DA.current(), n - 14), to = Math.min(DA.total(), n + 10);
+    const xs = Array.from({ length: to - from + 1 }, (_, i) => from + i);
+    return `<div class="card"><h3>Odds by Pick<span class="val purple" style="font-size:20px">Pick ${n}</span></h3><div class="odds" role="img" aria-label="Odds fall from ${DA.pct(DA.lasts(p, from))} at pick ${from} to ${DA.pct(DA.lasts(p, to))} at pick ${to}">${xs.map(x => `<i class="${x === n ? 'me' : ''}" style="height:${DA.lasts(p, x) * 100}%"></i>`).join('')}</div><div class="ax"><span>Pick ${from}</span><span>Pick ${to}</span></div></div>`;
+  }
+  App.start({
+    id: 'rounds', tab: 'Rounds', icon: 'days', round: 1, home,
+    on(a, v) { if (a === 'round') sel = +v; if (a === 'slot') DA.setup(DA.teams, (DA.slot - 1 + +v + DA.teams) % DA.teams + 1); },
+    after() { const s = document.querySelector('.strip'), b = document.getElementById('rd' + sel); if (b) s.scrollLeft = b.offsetLeft - s.offsetLeft - s.clientWidth / 2 + 25; }
+  });
+}
+</script>
+</body>
+</html>

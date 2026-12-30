@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Summary layout</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="shared/app.css">
+<style>
+.lead{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px;align-items:center;width:100%;margin-bottom:14px}
+.lead b{display:block;font-size:24px;line-height:1.15;font-weight:700;letter-spacing:-.015em}
+.tr{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:12px;align-items:center;min-height:58px;width:100%}
+.tr .pos svg{width:22px}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script src="shared/players.js"></script>
+<script src="shared/engine.js"></script>
+<script src="shared/app.js"></script>
+<script>
+{
+  const { esc, nth, stop, icon, rings, mini, nav, row, club } = App;
+
+  function pickCard() {
+    if (DA.done()) return '<div class="card"><h3>Draft Complete</h3><p class="sub">Your full roster is under Team.</p></div>';
+    const tips = DA.advise(3);
+    if (!DA.myTurn()) {
+      const n = DA.untilMe();
+      return `<div class="card"><h3>${DA.myNext() ? 'Your Next Pick' : 'Your Team Is Set'}</h3><p class="val yellow" style="font-size:44px">${n || DA.total() - DA.current() + 1}<small> ${n === 1 ? 'PICK' : 'PICKS'} ${n ? 'AWAY' : 'LEFT'}</small></p><p class="sub" style="margin:4px 0 14px">${esc(App.who())} is picking now.</p>${App.waiting()}</div>
+        ${tips.length ? `<h2>Could Reach You</h2><div class="list">${tips.map(a => row(a.p, mini(DA.lasts(a.p, a.now)))).join('')}</div>` : ''}`;
+    }
+    const [a, ...rest] = tips, p = a.p;
+    return `<div class="card"><h3><span class="yellow">Your Pick</span><span class="sub">${a.fills}</span></h3>
+      <button class="lead" id="lead" data-act="player:${p.id}"><span><b>${esc(p.name)}</b><span class="sub">${p.pos}, ${club(p)}, ranked ${nth(p.rank)}</span></span>${a.next ? mini(a.lasts, 'purple', DA.pct(a.lasts), 58, 7) : ''}</button>
+      <button class="go" id="draft" data-act="draft:${p.id}">Draft ${esc(p.last)}</button>
+      <p class="sub" style="margin-top:12px">${a.next ? `${DA.pct(a.lasts)} chance of lasting to pick ${a.next}.` : 'This is your last pick.'}${a.wait ? ' If you wait, expect ' + stop(esc(a.wait.name)) : ''}</p></div>
+      <h2>Also Consider</h2><div class="list">${rest.map(x => row(x.p, x.next ? mini(x.lasts) : '')).join('')}<button class="row" id="any" data-act="any"><span class="pos lime">${icon('find')}</span><span><b class="lime">Someone Else</b></span><span></span></button></div>`;
+  }
+  // Every pick from here to your second pick from now, with yours standing tall.
+  function clock() {
+    const n = DA.current(), next = DA.myTurn() ? DA.myAfter() : DA.myNext();
+    if (!next) return '';
+    const from = n + (DA.myTurn() ? 1 : 0), to = Math.min(DA.total(), next + 4);
+    return `<div class="card"><h3>Next Pick</h3><p class="val yellow">${next}</p><p class="sub">${next - n} picks away</p><div class="bars" aria-hidden="true">${Array.from({ length: to - from + 1 }, (_, i) => `<i style="height:${DA.teamAt(from + i) === DA.slot ? 100 : 30}%;${DA.teamAt(from + i) === DA.slot ? 'background:var(--yellow)' : ''}"></i>`).join('')}</div></div>`;
+  }
+  function runs() {
+    const last = DA.picks.slice(-8).map(id => DA.players[id]), c = DA.counts(last), top = DA.POS.slice().sort((a, b) => c[b] - c[a])[0];
+    if (!last.length) return '';
+    return `<div class="card"><h3>Last ${last.length} Picks</h3><p class="val cyan">${c[top]}<small> ${top}</small></p><div class="bars lab">${DA.POS.map(p => `<span><i style="height:${c[p] / Math.max(1, c[top]) * 46}px;${p === top ? 'background:var(--cyan)' : 'background:#48484a'}"></i>${p}</span>`).join('')}</div></div>`;
+  }
+  function trends() {
+    if (DA.done()) return '';
+    const n = DA.current(), fall = DA.available().filter(p => n - p.rank >= 1).slice(0, 2);
+    const early = DA.picks.map((id, i) => ({ p: DA.players[id], n: i + 1 })).slice(-DA.teams).filter(x => x.p.rank - x.n >= 3).sort((a, b) => (b.p.rank - b.n) - (a.p.rank - a.n)).slice(0, 2);
+    const line = (p, up, v, t) => `<button class="tr" data-act="player:${p.id}"><span class="pos ${up ? 'lime' : 'pink'}">${icon(up ? 'up' : 'down')}</span><span><b style="font-weight:600">${esc(p.name)}</b><span class="sub" style="display:block">${t}</span></span><span class="val ${up ? 'lime' : 'pink'}" style="font-size:22px">${v}</span></button>`;
+    if (!fall.length && !early.length) return '';
+    return `<h2>Trends</h2><div class="card">${fall.map(p => line(p, 1, '+' + (n - p.rank), 'Still here past expert rank')).join('')}${early.map(x => line(x.p, 0, x.n - x.p.rank, `Went early to ${esc(DA.manager(DA.teamAt(x.n)))}`)).join('')}</div>`;
+  }
+  App.start({
+    id: 'summary', tab: 'Summary', icon: 'rings', round: 3,
+    home() {
+      const s = App.stats();
+      return `${nav('Summary')}<button class="card" id="rc" data-act="tab:team"><span class="ttl">Team Rings${icon('more')}</span><span class="rc">${rings('sum', App.trio(s), 138, 17, 2, App.trioText(s))}${App.legend(s)}</span></button>
+        ${pickCard()}<div class="pair" style="margin-top:14px">${clock()}${runs()}</div>${trends()}`;
+    }
+  });
+}
+</script>
+</body>
+</html>

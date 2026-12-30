@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DraftAssist mock apps</title>
+<meta name="claude:search" content="Three working mock mobile apps for a fantasy football draft helper, in the style of a phone fitness app: true black, dark rounded cards and colored activity rings. You try simulated snake draft picks in each phone, choose a layout, switch on feature ideas and copy your choices. Also known as a draft assistant or cheat sheet prototype gallery.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<style>
+:root{--card:#1c1c1e;--gray:#a1a1a8;--line:#38383a;--lime:#a8ff1a}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#000;color:#fff;color-scheme:dark;font:17px/1.45 -apple-system,BlinkMacSystemFont,'SF Pro Text',Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased;overflow-x:clip;padding-bottom:100px}
+.in{max-width:1120px;margin:auto;padding:0 max(4vw,16px)}
+header{padding:clamp(36px,6vw,72px) 0 clamp(28px,4vw,48px);text-align:center}
+h1{font-size:clamp(36px,6.500vw,60px);line-height:1.05;letter-spacing:-.03em;font-weight:700;margin:0 auto 14px;text-wrap:balance}
+header p{margin:0 auto;max-width:56ch;color:var(--gray);font-size:19px;text-wrap:pretty}
+h2{font-size:clamp(30px,4.500vw,44px);line-height:1.1;letter-spacing:-.025em;margin:0 0 8px}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
+:focus-visible{outline:3px solid #fff;outline-offset:3px}
+.cons{display:grid;grid-template-columns:repeat(3,1fr);gap:28px}
+.con{display:grid;justify-items:center;text-align:center;align-content:start;gap:22px}
+.con h2{font-size:32px;margin:0 0 6px}
+.con p{margin:0 0 8px;color:var(--gray);text-wrap:pretty}
+.con .best{color:#fff}
+.btns{display:flex;gap:10px;justify-content:center;margin-top:16px}
+.btn{min-height:44px;border-radius:22px;padding:0 20px;font-weight:600;font-size:16px;display:inline-flex;align-items:center;background:#2c2c2e;color:var(--lime);cursor:pointer;white-space:nowrap}
+.btn input{position:absolute;opacity:0;width:1px;height:1px}
+.btn:has(:checked){background:var(--lime);color:#000}
+.btn:has(:focus-visible){outline:3px solid #fff;outline-offset:3px}
+.phone{--s:.76;position:relative;width:calc(390px*var(--s) + 24px);height:calc(800px*var(--s) + 24px);border-radius:54px;padding:9px;background:#000;border:3px solid #56565b;overflow:hidden}
+.phone iframe{display:block;border:0;width:390px;height:800px;transform:scale(var(--s));transform-origin:0 0;border-radius:50px;background:#000}
+.tap{display:none}
+.full{position:fixed;inset:0;z-index:20;width:auto;height:auto;border:0;border-radius:0;padding:0;display:flex;flex-direction:column}
+.full iframe{flex:1;width:100%;height:auto;transform:none;border-radius:0}
+.back{display:none}
+.full .back{display:block;min-height:46px;width:100%;background:#1c1c1e;color:var(--lime);font-weight:600}
+.full .tap{display:none!important}
+.lock{overflow:hidden}
+section{padding-top:clamp(56px,8vw,104px)}
+.lede{color:var(--gray);margin:0 0 22px;max-width:62ch}
+.ideas{display:grid;grid-template-columns:repeat(3,1fr);gap:20px}
+h3{font-size:20px;margin:0 0 10px 4px}
+.list{background:var(--card);border-radius:22px;padding:4px 18px;margin:0;list-style:none}
+.list label{display:grid;grid-template-columns:1fr 51px;gap:14px;align-items:center;padding:13px 0;cursor:pointer}
+.list>*+*{border-top:.5px solid var(--line)}
+.list b{display:block;font-weight:600}
+.list small{font-size:15px;color:var(--gray);display:block;line-height:1.35}
+/* switches */
+.sw{appearance:none;width:51px;height:31px;border-radius:16px;background:#48484a;margin:0;position:relative;cursor:pointer;transition:background .2s}
+.sw::after{content:'';position:absolute;top:2px;left:2px;width:27px;height:27px;border-radius:50%;background:#fff;transition:transform .2s}
+.sw:checked{background:#30d158}.sw:checked::after{transform:translateX(20px)}
+.src li{display:grid;grid-template-columns:230px 1fr auto;gap:4px 24px;padding:14px 0;align-items:baseline}
+.src span{color:var(--gray)}
+.src span:last-child{color:#fff;font-weight:600}
+.dock{position:fixed;inset:auto 0 0;z-index:10;background:#1c1c1e;border-top:.5px solid var(--line);padding:10px 0}
+.dock .in{display:flex;align-items:center;gap:14px}
+.dock p{margin:0;flex:1;line-height:1.25}
+.dock button{min-height:48px;border-radius:24px;padding:0 20px;background:var(--lime);color:#000;font-weight:600;white-space:nowrap}
+#out{display:none;width:100%;min-height:120px;margin-top:10px;border-radius:14px;border:0;padding:12px;font:inherit;background:#2c2c2e;color:#fff}
+#out.on{display:block}
+@media(max-width:1090px){
+  .phone{--s:.8}
+  .cons{grid-template-columns:1fr;gap:64px}
+  .con{grid-template-columns:auto minmax(0,1fr);text-align:left;align-items:center;gap:36px}
+  .con h2{font-size:40px}.btns{justify-content:start;flex-wrap:wrap}
+  .ideas{grid-template-columns:1fr}
+  .src li{grid-template-columns:1fr auto}.src li span:nth-child(2){grid-column:1/-1;grid-row:2}
+}
+@media(max-width:660px){
+  .con{grid-template-columns:1fr;text-align:center;gap:20px}.btns{justify-content:center;flex-wrap:nowrap}
+  .tap{display:block;position:absolute;inset:0;width:100%;z-index:1}
+}
+@media(prefers-reduced-motion:reduce){.sw,.sw::after{transition:none}}
+</style>
+</head>
+<body>
+<div class="in">
+  <header><h1>Three layouts for your 2027 draft</h1><p>Each phone is a working mock, so make a few picks. Players and ranks are real expert consensus from December 25, 2026. The other managers are made up.</p></header>
+  <div class="cons" id="cons"></div>
+  <section><h2>Features to add</h2><p class="lede">Any layout can carry these. Switch on the ones you want in the real app.</p><div class="ideas" id="ideas"></div></section>
+  <section><h2>Where the data comes from</h2><p class="lede">A scheduled GitHub job would collect rankings and save them with the site, so the app opens fast and works without a signal. Rankings built for 2027 drafts arrive over the spring and summer. Until then the mocks use long-term (dynasty) rankings as a stand-in.</p><ul class="list src" id="src"></ul></section>
+</div>
+<div class="dock"><div class="in"><p id="sum" aria-live="polite"></p><button id="copy">Copy My Choices</button></div><div class="in"><textarea id="out" readonly aria-label="Your choices as text"></textarea></div></div>
+<script>
+{
+  const CONS = [
+    { id: 'summary', name: 'Summary', text: 'Everything at a glance: your team rings, your best pick, and what the league is doing.', best: 'Best all-rounder.' },
+    { id: 'live', name: 'Live', text: 'One player fills the screen, like a workout in progress. Swipe for the next suggestion, then tap the big button.', best: 'Best while the clock is running.' },
+    { id: 'rounds', name: 'Rounds', text: 'A ring for every round. Change your draft position and see who is likely to be there each time you pick.', best: 'Best for planning ahead.' }
+  ];
+  const IDEAS = {
+    'Before the draft': [['scoring', 'Your League Rules', 'Full, half or no PPR, two-quarterback, keepers and custom lineups.'], ['targets', 'Targets and Avoids', 'Star or block a player and the advice follows.'], ['gaps', 'Price Gaps', 'Shows who your draft site ranks too low compared with the others.'], ['mock', 'Mock Drafts', 'Practice from any position and compare results.']],
+    'During the draft': [['sync', 'Live Sleeper Sync', 'Picks log themselves if your league drafts on Sleeper.'], ['alerts', 'Tier and Run Alerts', 'Warns you when the last good back in a tier is about to go.'], ['needs', 'Rival Needs', 'Shows what the teams picking before you still need.'], ['offline', 'Works Offline', 'Installs to your home screen and survives bad Wi-Fi.']],
+    'After the draft': [['grade', 'Draft Report', 'Your best bargains, thin spots and an overall grade.'], ['bye', 'Bye Week Check', 'Flags weeks when too many starters sit out.'], ['waiver', 'Waiver Watch', 'Follows undrafted players who are gaining attention.'], ['share', 'Shareable Rings', 'A picture of your draft for the group chat.']]
+  };
+  const SRC = [
+    ['FantasyPros consensus', 'Expert ranks and how much experts disagree, through DynastyProcess open data, updated weekly.', 'In these mocks'],
+    ['Sleeper', 'Player list, trending adds and live draft picks. Free to read with no key.', 'Free feed'],
+    ['Fantasy Football Calculator', 'Average draft position by league size and scoring. Free, and asks for a credit link.', 'Free feed'],
+    ['FantasyPros direct', 'Fresher ranks and projections. Requires a personal API key.', 'Needs a key'],
+    ['Yahoo', 'League and draft data. Requires an approved developer app.', 'Needs approval'],
+    ['ESPN', 'No official public feed, so any connection could break without notice.', 'Unofficial']
+  ];
+  const $ = i => document.getElementById(i);
+  $('cons').innerHTML = CONS.map(c => `<article class="con" id="${c.id}"><div class="phone" id="ph-${c.id}"><button class="back">Done</button><iframe src="mockups/${c.id}.html" title="${c.name} mock app" loading="lazy"></iframe><button class="tap" data-full="${c.id}" aria-label="Open ${c.name} full screen"></button></div>
+    <div><h2>${c.name}</h2><p>${c.text}</p><p class="best">${c.best}</p><div class="btns"><label class="btn"><input type="radio" name="con" id="con-${c.id}" value="${c.name}">Choose ${c.name}</label><button class="btn" data-full="${c.id}">Full Screen</button></div></div></article>`).join('');
+  $('ideas').innerHTML = Object.entries(IDEAS).map(([g, xs]) => `<div><h3>${g}</h3><div class="list">${xs.map(([k, t, d]) => `<label><span><b>${t}</b><small>${d}</small></span><input class="sw" type="checkbox" role="switch" id="f-${k}" value="${t}"></label>`).join('')}</div></div>`).join('');
+  $('src').innerHTML = SRC.map(r => `<li><b>${r[0]}</b><span>${r[1]}</span><span>${r[2]}</span></li>`).join('');
+
+  // Choices stay on this device between visits.
+  const KEY = 'draftassist-choices', inputs = [...document.querySelectorAll('input')];
+  try { (JSON.parse(localStorage.getItem(KEY)) || []).forEach(id => { if ($(id)) $(id).checked = true; }); } catch (e) { /* first visit */ }
+  const chosen = () => ({ con: inputs.find(x => x.type === 'radio' && x.checked), fs: inputs.filter(x => x.type === 'checkbox' && x.checked) });
+  function sum() {
+    const { con, fs } = chosen();
+    $('sum').textContent = (con ? con.value : 'No layout chosen yet') + (fs.length ? `, ${fs.length} ${fs.length === 1 ? 'feature' : 'features'}` : '');
+    try { localStorage.setItem(KEY, JSON.stringify(inputs.filter(x => x.checked).map(x => x.id))); } catch (e) { /* private mode */ }
+  }
+  document.addEventListener('change', sum);
+  $('copy').onclick = async () => {
+    const { con, fs } = chosen();
+    const text = `Layout: ${con ? con.value : 'not decided'}\nFeatures: ${fs.map(x => x.value).join(', ') || 'none picked yet'}`;
+    try { await navigator.clipboard.writeText(text); $('copy').textContent = 'Copied'; setTimeout(() => $('copy').textContent = 'Copy My Choices', 1800); }
+    catch (e) { $('out').value = text; $('out').classList.add('on'); $('out').select(); }
+  };
+  document.addEventListener('click', e => {
+    const f = e.target.closest('[data-full]'), b = e.target.closest('.back');
+    if (f) { const p = $('ph-' + f.dataset.full); p.classList.add('full'); document.body.classList.add('lock'); p.querySelector('.back').focus(); }
+    if (b) { const p = b.parentElement; p.classList.remove('full'); document.body.classList.remove('lock'); p.parentElement.querySelector('.btns button').focus(); }
+  });
+  document.addEventListener('keydown', e => { const p = document.querySelector('.full'); if (e.key === 'Escape' && p) p.querySelector('.back').click(); });
+  sum();
+}
+</script>
+</body>
+</html>
