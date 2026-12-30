@@ -1,8 +1,53 @@
-# DraftAssist
+<p align="center">
+  <img src="docs/app-icon.png" width="128" height="128" alt="DraftAssist app icon: a white football inside a yellow ring, on navy with an orange light in the corner">
+</p>
 
-A phone app for fantasy football drafts. It tells you which available player to take, based on your draft position, your league's rules, your roster and what the teams picking before you need.
+<h1 align="center">DraftAssist</h1>
 
-It is plain HTML, CSS and JavaScript with no build step, made for GitHub Pages.
+<p align="center">
+  <b>Know who to draft when your pick comes up.</b><br>
+  Free, no account, works on iPhone, Android and computers
+</p>
+
+<p align="center">
+  <a href="https://aguin005.github.io/DraftAssist/"><b>Open the app: aguin005.github.io/DraftAssist</b></a>
+</p>
+
+DraftAssist tells you which available player to take, based on your draft position, your league's rules, your roster and what the teams picking before you need.
+
+## Add it to your home screen
+
+Put DraftAssist on your home screen and it opens full screen like any other app, with its own icon. Do this before you set up your league, because the home screen app keeps its own copy of everything you enter.
+
+### iPhone and iPad
+
+1. Open **[aguin005.github.io/DraftAssist](https://aguin005.github.io/DraftAssist/)** in **Safari**.
+2. Tap the **Share** button.
+   - **iOS 26 and later:** tap the **•••** button next to the address bar, then tap **Share**.
+   - **iOS 18 and earlier:** tap the Share button in the toolbar (a square with an arrow pointing up).
+3. Tap **Add to Home Screen**. If you don't see it, scroll down or tap **View More**.
+4. If you see **Open as Web App**, leave it on. Tap **Add**.
+
+The icon appears on your home screen as **DraftAssist**. Open it from there and tap **Set Up Your League**.
+
+### Android
+
+1. Open **[aguin005.github.io/DraftAssist](https://aguin005.github.io/DraftAssist/)** in **Chrome**.
+2. Tap the **⋮** menu, then **Add to Home screen** or **Install app**.
+3. Tap **Install**.
+
+### Computer
+
+- **Chrome or Edge:** click the install icon at the right end of the address bar, then **Install**.
+- **Safari on a Mac:** choose **File > Add to Dock**.
+- **Just a bookmark:** press **Ctrl+D**, or **Command+D** on a Mac.
+
+### Good to know
+
+- **Already set up your league in Safari?** The home screen app starts empty, so enter your league rules, targets and avoids again there.
+- **The home screen app keeps your drafts safer.** Safari can erase a website's saved data after about a week without a visit. Apps on your home screen keep theirs, so a league you set up in July is still there on draft day.
+- **Removing the app erases what is saved in it.** That includes your league rules, lists and past drafts. If the icon changes, you see the new one only after you remove the app and add it again.
+- **You need a connection to open the app.** The latest rankings load each time.
 
 ## What it does
 
@@ -19,17 +64,9 @@ Start a **Mock Draft** and the app plays the other managers. Start a **Real Draf
 
 ## How it looks
 
-The app wears the colours of the player you are looking at, and sets his name as wide as the screen, like the plate on a jersey. The 32 club colour pairs are in `app/clubs.js`, each adjusted so text stays readable. White is for names and odds, green for value, blue for the bench, and yellow for the clock and what to tap next.
+The app wears the colors of the player you are looking at, and sets his name as wide as the screen, like the plate on a jersey. The 32 club color pairs are in `app/clubs.js`, each adjusted so text stays readable. White is for names and odds, green for value, blue for the bench, and yellow for the clock and what to tap next.
 
 The typefaces are [Anybody](https://github.com/Etcetera-Type-Co/Anybody) and [Mona Sans](https://github.com/github/mona-sans), both under the SIL Open Font License, which is included in `app/fonts`.
-
-## Put it on your phone
-
-1. In the repository on GitHub, open **Settings, Pages** and set **Source** to **GitHub Actions**.
-2. Open **Actions, Update rankings and site** and tap **Run workflow**. Later runs happen by themselves.
-3. On your phone, open the site, then use **Share, Add to Home Screen**.
-
-Your rules, lists and drafts are saved on the device you use. The Home Screen app and the browser keep separate copies, so set up your league in the one you will draft with.
 
 ## Where the numbers come from
 
@@ -42,7 +79,16 @@ Your rules, lists and drafts are saved on the device you use. The Home Screen ap
 | [Fantasy Football Calculator](https://fantasyfootballcalculator.com) | Average draft position, once the new season opens |
 | ESPN | Average draft position, once the new season opens. Unofficial feed |
 
-## Work on it
+## For developers
+
+DraftAssist is plain HTML, CSS and JavaScript with no build step.
+
+### Put it on GitHub Pages
+
+1. In the repository on GitHub, open **Settings > Pages** and set **Source** to **GitHub Actions**.
+2. Open **Actions > Update rankings and site** and tap **Run workflow**. Later runs happen by themselves.
+
+### Work on it
 
 ```bash
 python3 -m http.server 8000
@@ -58,4 +104,5 @@ python3 scripts/build_data.py
 
 - `app/engine.js` holds the draft logic: rankings, odds, advice, rival needs, alerts and the report.
 - `app/app.js` and `app/app.css` hold the screens.
+- `icons/` holds the home screen icons, and `docs/` holds the icon in this README.
 - `mockups/` holds the three early layouts this app grew out of.
