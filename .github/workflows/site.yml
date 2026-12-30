@@ -23,7 +23,7 @@ jobs:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url || steps.again.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Collect rankings and draft prices
         run: python3 scripts/build_data.py || echo "::warning::Rankings were not updated, the last ones stay."
@@ -49,16 +49,16 @@ jobs:
           mkdir _site
           cp -r index.html manifest.webmanifest app data icons _site/
 
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: _site
       # GitHub sometimes lists an upload a moment late, so a failed start gets a second try.
-      - uses: actions/deploy-pages@v4
+      - uses: actions/deploy-pages@v5
         id: deploy
         continue-on-error: true
       - if: steps.deploy.outcome == 'failure'
         run: sleep 30
       - if: steps.deploy.outcome == 'failure'
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
         id: again

@@ -1,5 +1,8 @@
 // node --test "tests/*.test.js"
 const test = require('node:test'), assert = require('node:assert'), fs = require('fs'), path = require('path');
+// The phone's storage, so a test can close the app and open it again.
+const phone = {};
+Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: k => phone[k] ?? null, setItem: (k, v) => { phone[k] = v; } } });
 const DA = require('../app/engine.js');
 // A fixed snapshot, so a change in the news never breaks these. The last test uses today's numbers.
 const read = f => JSON.parse(fs.readFileSync(path.join(__dirname, f)));
@@ -135,6 +138,23 @@ test('logging: unlisted players, undo and changes during a draft', () => {
   assert.equal(DA.current(), 3); DA.undo(); assert.equal(DA.current(), 2);
   DA.change({ slot: 2 }); assert.ok(DA.myTurn(), 'draft position can be corrected mid-draft');
   DA.pick(DA.players[1].id); assert.equal(DA.stats().mine[0].p.id, DA.players[1].id);
+});
+
+test('a new season keeps the league, the lists and past reports, and starts with a clean draft', () => {
+  fresh({ teams: 10, slot: 3 });
+  const [star, , , target] = DA.players;
+  DA.keep(star.id, 3, 2); DA.mark(target.id, 't'); play();
+  assert.ok(DA.done()); const report = JSON.stringify(DA.history[0]);
+  // The keeper leaves the player list during the season: the draft and its report stand.
+  const later = { ...data, players: data.players.filter(p => p.id !== star.id) };
+  DA.load(later);
+  assert.ok(DA.done(), 'the draft stays complete'); assert.equal(JSON.stringify(DA.history[0]), report);
+  DA.load({ ...later, season: data.season + 1 });
+  assert.equal(DA.draft, null); assert.equal(DA.rules.keepers.length, 0);
+  assert.equal(DA.teams, 10); assert.equal(DA.slot, 3); assert.equal(DA.marks[target.id], 't');
+  assert.equal(DA.history.length, 1); assert.equal(JSON.stringify(DA.history[0]), report);
+  play(); assert.ok(DA.done()); assert.equal(DA.history.length, 2);
+  DA.load(data);
 });
 
 test("today's numbers load and carry a full draft", () => {

@@ -87,6 +87,12 @@ The order of players within a team, such as RB1 and RB2, follows their rank for 
 
 Photos and logos belong to ESPN, Sleeper, the NFL and its teams. The app links to them and this repository holds no copies.
 
+## Every new season
+
+The app moves to the next season by itself, as soon as Sleeper opens leagues for it and has prices. Your league rules, targets, avoids and past reports stay. Last season's draft and keepers are cleared, so add your new keepers before you draft.
+
+Check one thing in early August: open the app, scroll to the bottom of **Summary** and look at **Rankings updated**. During draft season the date should be today or yesterday. If it is older, open **Actions > Update rankings and site** in the repository. Tap **Enable workflow** if GitHub shows that button, then **Run workflow**. GitHub pauses scheduled jobs in a public repository that has had no activity for 60 days. The weekly update normally prevents that by saving new numbers.
+
 ## For developers
 
 DraftAssist is plain HTML, CSS and JavaScript with no build step.

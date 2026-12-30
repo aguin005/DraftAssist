@@ -13,7 +13,7 @@ const DA = (() => {
   let players = [], byId = {}, curve = [], memo = {};
   const subs = [];
   const store = globalThis.localStorage;
-  const save = () => { try { store && store.setItem(KEY, JSON.stringify(s)); } catch (e) { /* private mode */ } };
+  const save = () => { try { store && store.setItem(KEY, JSON.stringify({ ...s, season: data.season })); } catch (e) { /* private mode */ } };
   const emit = () => { memo = {}; archive(); save(); subs.forEach(f => f()); };
   const cached = (k, f) => k in memo ? memo[k] : (memo[k] = f());
 
@@ -137,7 +137,7 @@ const DA = (() => {
   const pickNo = (team, r) => (r - 1) * s.rules.teams + (r % 2 ? team : s.rules.teams - team + 1);
   const kept = () => cached('kept', () => {
     const m = {};
-    for (const k of s.rules.keepers) if (byId[k.id] && k.team <= s.rules.teams && k.round <= rounds()) m[pickNo(k.team, k.round)] = k.id;
+    for (const k of s.rules.keepers) if (k.team <= s.rules.teams && k.round <= rounds()) m[pickNo(k.team, k.round)] = k.id;
     return m;
   });
   const order = () => cached('order', () => Array.from({ length: total() }, (_, i) => i + 1).filter(n => !kept()[n]));
@@ -215,7 +215,7 @@ const DA = (() => {
   });
 
   // ---------- chances ----------
-  const keptAhead = p => cached('ahead', () => Object.values(kept()).map(id => byId[id].cost)).filter(c => c < p.cost).length;
+  const keptAhead = p => cached('ahead', () => Object.values(kept()).filter(id => byId[id]).map(id => byId[id].cost)).filter(c => c < p.cost).length;
   const expected = p => p.cost - keptAhead(p);
   const spread = p => { const c = p.cost; return Math.min(2 + 0.13 * c, Math.max(1.5 + 0.09 * c, p.sd * 0.8)) * 0.6; };
   const tail = (p, i) => 1 / (1 + Math.exp((i - 0.5 - expected(p)) / spread(p)));
@@ -326,12 +326,12 @@ const DA = (() => {
   }
   const format = () => ({ 0: 'Standard', 0.5: 'Half PPR', 1: 'PPR' }[s.rules.ppr] + (L().QB > 1 ? ', 2 QB' : L().SF ? ', Superflex' : ''));
   // A finished draft is kept with its report, as it stood at the last pick. Later changes to
-  // the league rules leave it alone. Undoing the last pick takes it out again.
+  // the league rules or the player list leave it alone. Undoing the last pick takes it out again.
   function archive() {
     if (!s.draft) return;
-    const saved = s.history.some(h => h.id === s.draft.id);
-    if (!done()) { if (saved) s.history = s.history.filter(h => h.id !== s.draft.id); }
-    else if (!saved && made().length) s.history = [report(), ...s.history].slice(0, 30);
+    const n = made().length, old = s.history.find(h => h.id === s.draft.id), was = old && (old.made || order().length);
+    if (old && n !== was) s.history = s.history.filter(h => h !== old);
+    if (n && done() && (!old || n !== was)) s.history = [{ ...report(), made: n }, ...s.history].slice(0, 30);
   }
 
   // ---------- other managers ----------
@@ -359,6 +359,8 @@ const DA = (() => {
       try {
         const o = JSON.parse(store.getItem(KEY));
         if (o && o.rules) { const r = RULES(); s = { marks: o.marks || {}, draft: o.draft || null, history: o.history || [], rules: { ...r, ...o.rules, lineup: { ...r.lineup, ...o.rules.lineup } } }; }
+        // A new season keeps your league, lists and past reports. Last season's draft and keepers would be wrong for it.
+        if (o && o.season && o.season < d.season) { s.draft = null; s.rules.keepers = []; }
       } catch (e) { /* first visit, or no storage */ }
       rebuild(); emit();
     },

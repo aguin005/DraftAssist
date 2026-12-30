@@ -64,6 +64,8 @@ def sleeper(season, people):
         if any(prices):
             out[r['player_id']] = prices
             newest = max(newest, r.get('updated_at') or 0)
+    if len(out) < 100:
+        raise ValueError(f'no {season} prices yet')
     return out, {'date': datetime.fromtimestamp(newest / 1000, timezone.utc).date().isoformat() if newest else None}
 
 
@@ -146,6 +148,8 @@ def strength():
         out[TEAM.get(code, code)] = [v['fpi']['fpi'], int(v['efficiencies']['offefficiencyrank'])]
     if len(out) != 32:
         raise ValueError(f'{len(out)} clubs instead of 32')
+    if len({v[0] for v in out.values()}) < 16:
+        raise ValueError('ratings not posted yet')
     order = sorted(out, key=lambda k: -out[k][0])
     return {k: [i + 1, round(out[k][0], 1), out[k][1]] for i, k in enumerate(order)}, {'date': d['lastUpdated'][:10], 'season': d['requestedSeason']['year']}
 
@@ -215,6 +219,9 @@ def main():
     run('experts', lambda: experts(season, table('fantasypros_id') if ids else {}, names))
     run('ffc', lambda: ffc(season, names))
     run('espn', lambda: espn(season, table('espn_id') if ids else {}, names))
+    # Between seasons nobody has prices yet, and without prices there is no advice to give.
+    if not any(info[k]['date'] for k in ('sleeper', 'ffc', 'espn')):
+        sys.exit(f'No {season} prices yet, so the old file stays.')
     try:
         stats = last_season(season)
     except Exception as e:
