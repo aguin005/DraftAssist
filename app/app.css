@@ -314,6 +314,7 @@ svg.rings{display:block}
 .club header>b:last-child{font-size:var(--fs-lg)}
 .club h2{margin:0;font-size:var(--fs-lg);font-stretch:115%;line-height:1.1}
 .club small{display:block;font-size:var(--fs-sm);line-height:1.3;color:var(--dim)}
+@media(max-width:350px){.club header{column-gap:8px}.club h2{font-stretch:100%}}
 .spots{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:6px}
 .spot{position:relative;display:block;min-width:0;border-radius:var(--r-md);padding:6px 5px 9px;background:var(--glass);text-align:center;overflow:hidden}
 .spot .bust{height:54px;margin:0 -5px 6px;--k:var(--rim);--h:60%;background:linear-gradient(0deg,var(--fade))}
