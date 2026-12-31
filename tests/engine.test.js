@@ -157,6 +157,73 @@ test('a new season keeps the league, the lists and past reports, and starts with
   DA.load(data);
 });
 
+test('a finished report survives another league size and new keepers', () => {
+  for (const later of [() => DA.change({ teams: 10 }), () => DA.change({ teams: 14 }), () => DA.change({ lineup: { BN: 5 } }), () => DA.keep(DA.available()[0].id, 3, 2)]) {
+    fresh(); play(); const was = JSON.stringify(DA.history[0]); later();
+    assert.equal(DA.history.length, 1); assert.equal(JSON.stringify(DA.history[0]), was);
+    assert.equal(DA.draft, null, 'the finished draft makes way for the next one');
+  }
+  fresh(); play(); DA.change({ lineup: { BN: 7 } });
+  assert.ok(DA.draft && !DA.done(), 'a draft that turns out to be longer goes on');
+});
+
+test('a running draft never loses picks to a smaller league', () => {
+  const take = n => { fresh(); DA.start('real'); while (DA.made().length < n) DA.pick(DA.myTurn() ? DA.advise(1)[0].p.id : DA.available()[0].id); };
+  take(175); const was = DA.made().join();
+  DA.change({ lineup: { BN: 5 } }); assert.equal(DA.made().join(), was); assert.equal(DA.rounds(), 15);
+  DA.change({ teams: 11 }); assert.equal(DA.made().join(), was); assert.equal(DA.teams, 12); assert.equal(DA.history.length, 0);
+  take(165); DA.change({ teams: 11 }); assert.ok(!DA.done(), 'a smaller league does not end the draft'); assert.equal(DA.teams, 12);
+});
+
+test('a keeper added or removed during a draft leaves everyone else where he was drafted', () => {
+  const squads = () => [2, 5, 9, 12].map(t => DA.picksOf(t).map(x => x.p && x.p.id).join()).join('/');
+  fresh(); DA.start('real'); for (let i = 0; i < 40; i++) DA.pick(DA.available()[0].id);
+  const was = squads(), up = DA.current(), k = DA.available()[5], first = DA.made()[0], free = id => DA.available().some(p => p.id === id);
+  DA.keep(k.id, 1, 1); assert.equal(squads(), was); assert.equal(DA.current(), up);
+  assert.equal(DA.picksOf(1)[0].p.id, k.id); assert.ok(free(first), 'the player he replaces is free again');
+  DA.keep(k.id); assert.equal(squads(), was); assert.equal(DA.current(), up);
+  assert.ok(free(k.id)); assert.equal(DA.picksOf(1)[0].p, null);
+  DA.undo(); assert.equal(DA.current(), up - 1);
+});
+
+test('keepers come back when you step back to the old number of teams or rounds', () => {
+  fresh(); const id = DA.players[30].id; DA.keep(id, 12, 15);
+  DA.change({ lineup: { BN: 5 } }); assert.equal(DA.keepers.length, 0); assert.ok(!DA.taken().has(id));
+  DA.change({ lineup: { BN: 6 } }); assert.equal(DA.keepers.length, 1); assert.ok(DA.taken().has(id));
+  DA.change({ teams: 11 }); DA.change({ teams: 12 }); assert.equal(DA.keepers.length, 1);
+});
+
+test('search finds a name with a curly apostrophe, without its periods and with accents', () => {
+  for (const [name, typed] of [["Ja'Marr Chase", 'Ja\u2019Marr'], ["Ja'Marr Chase", 'jamarr c'], ['A.J. Brown', 'AJ Brown '], ['Amon-Ra St. Brown', 'amon ra st brown'], ['José Núñez', 'jose nunez'], ['Jose Nunez', 'José']])
+    assert.ok(DA.plain(name).includes(DA.plain(typed)), typed);
+  assert.ok(!DA.plain('A.J. Brown').includes(DA.plain('CJ'))); assert.equal(DA.plain(' '), '');
+});
+
+test('no quarterback is suggested in a league without a spot for one', () => {
+  fresh({ lineup: { QB: 0 } }); play();
+  assert.ok(!DA.picksOf(DA.slot).some(x => x.p.pos === 'QB'));
+});
+
+test('the biggest league runs out of players and still finishes', () => {
+  fresh({ teams: 16, lineup: { QB: 2, RB: 3, WR: 4, TE: 2, FLEX: 3, SF: 1, BN: 12 } }); DA.start('mock');
+  for (let i = 0; i < 900 && !DA.done(); i++) DA.myTurn() ? DA.pick((DA.advise(1)[0] || { p: { id: '' } }).p.id) : DA.skip();
+  assert.ok(DA.done()); assert.equal(DA.available().length, 0); assert.equal(DA.history.length, 1);
+});
+
+test('old or damaged saved data never keeps the app from opening', () => {
+  const good = { set: true, teams: 10, slot: 3, names: { 1: 'Rival' } };
+  for (const bad of [{ draft: {} }, { draft: { id: 'a', kind: 'real', picks: [data.players[0].id] } }, { history: [null, {}] }, { history: {} }, { marks: 5 }, { marks: null },
+    { rules: { ...good, keepers: null } }, { rules: { ...good, names: null } }, { rules: { ...good, keepers: [null, {}] } }, { rules: { ...good, slot: 40, ppr: 3, passTd: null, site: 'gone', lineup: { QB: -1, RB: 'x', BN: 0 } } }, { rules: { ...good, lineup: null } }]) {
+    phone.draftassist = JSON.stringify({ rules: good, ...bad });
+    DA.load(data);
+    const at = JSON.stringify(bad);
+    assert.equal(DA.teams, 10, at); assert.ok(DA.slot >= 1 && DA.slot <= 10, at);
+    assert.ok(DA.advise(3).length === 3 && DA.plan().length, at); assert.doesNotMatch(DA.format(), /undefined/, at);
+    if (DA.draft) { DA.pick(DA.available()[0].id); assert.equal(DA.made().length, 2); DA.undo(); assert.equal(DA.made().length, 1); }
+  }
+  phone.draftassist = '{"rules'; DA.load(data); assert.ok(DA.advise(3).length);
+});
+
 test("today's numbers load and carry a full draft", () => {
   DA.load(read('../data/players.json'));
   assert.equal(DA.clubs().length, 32);
