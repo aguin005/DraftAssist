@@ -57,6 +57,7 @@ main::-webkit-scrollbar{display:none}
 .nav p{margin:0 0 3px;font-size:var(--fs-sm);color:var(--dim)}
 /* Small text is never thin, and no line ends with a word alone. */
 p,small{text-wrap:pretty}
+.poster p,.head span,.bar h2,.kv>span{overflow-wrap:anywhere}   /* a rival's name can be one long word */
 small,.sub,.nav p,.foot,.ax,.bars.lab span,.hero div span,.dial div span{font-weight:500}
 h1{margin:0;font:700 var(--fs-2xl)/1.1 var(--show);font-stretch:128%}
 h2{margin:32px 0 12px;font:700 var(--fs-lg)/1.2 var(--show);font-stretch:118%}
@@ -397,7 +398,7 @@ dialog.sheet::backdrop{background:var(--glass2);animation:fade .25s}
 .picks .kv>span:nth-child(2){flex:1;text-align:left!important}
 .picks .shot{flex:none}
 .stripe{flex:none;width:var(--tile);height:var(--tile);border-radius:var(--r-md);background:var(--lift)}
-.step{display:flex;align-items:center;background:var(--lift);border-radius:var(--r-pill)}
+.step{flex:none;display:flex;align-items:center;background:var(--lift);border-radius:var(--r-pill)}
 .step button{width:50px;height:46px;border-radius:var(--r-pill);text-align:center;font-size:var(--fs-xl);line-height:1}
 .step output{min-width:36px;text-align:center;font:700 var(--fs-lg)/1 var(--show)}
 .mid{text-align:center;display:grid;justify-items:center;gap:8px;padding:2px 0 18px}

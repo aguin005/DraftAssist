@@ -248,11 +248,11 @@
     if (!a || !a.options[0]) return `<p class="sub">No targets for this round.</p>${foot}`;
     ui.face = a.options[0].p;
     const live = active() && DA.myTurn() && a.n === now(), top = a.options[0], p = top.p, next = DA.myAfter(), odds = live ? 1 - (next ? DA.lasts(p, next) : 0) : top.chance;
-    return `<div class="hero">${rings('hero', [[live ? 'flag' : 'chalk', odds]], 212, 25, 2, `${DA.pct(odds)} chance`)}<div><b>${DA.pct(odds)}</b><span>${live ? 'odds of being' : 'to be there'}<br>${live ? `gone by pick ${next || DA.total()}` : `at pick ${a.n}`}</span></div></div>
+    return `<div class="hero">${rings('hero', [[live ? 'flag' : 'chalk', odds]], 212, 25, 2, live && !next ? 'Your last pick' : `${DA.pct(odds)} chance`)}<div>${live && !next ? '<b>Last</b><span>pick of<br>your draft</span>' : `<b>${DA.pct(odds)}</b><span>${live ? 'odds of being' : 'to be there'}<br>${live ? `gone by pick ${next}` : `at pick ${a.n}`}</span>`}</div></div>
       <div class="name"><div class="top"><p>${esc(p.first)}${tag(p)}</p>${shot(p, 'cut')}</div><button class="line" id="rname" data-act="player:${p.id}" aria-label="${esc(p.name)}, details">${fit(p.last, 72, 110)}</button><p>${brief(p)}. ${a.fills}.</p></div>
       ${live ? `<div style="margin-bottom:14px">${go('draft', 'draft:' + p.id, 'Draft ' + p.last, 'Draft')}</div>` : foot}
-      ${chart(p, live ? next || DA.total() : a.n)}
-      ${a.options.length > 1 ? `<h2>${live ? 'Also Consider' : 'More Targets'}</h2><div class="list">${a.options.slice(1).map(o => row(o.p, mini(live && next ? DA.lasts(o.p, next) : o.chance))).join('')}</div>` : ''}`;
+      ${live && !next ? '' : chart(p, live ? next : a.n)}
+      ${a.options.length > 1 ? `<h2>${live ? 'Also Consider' : 'More Targets'}</h2><div class="list">${a.options.slice(1).map(o => row(o.p, live && !next ? '' : mini(live ? DA.lasts(o.p, next) : o.chance))).join('')}</div>` : ''}`;
   }
   // How this player's odds fade from pick to pick.
   function chart(p, n) {
@@ -534,10 +534,13 @@
     draw();
   }
   function keeperSheet(id, after) {
-    let team = DA.slot, r = Math.min(DA.rounds(), Math.max(1, DA.round(Math.min(DA.total(), DA.byId[id].rank))));
+    // One keeper per round for each team, so a second one starts in the next free round.
+    const held = (t, r) => DA.picksOf(t).find(x => DA.round(x.n) === r), usual = Math.min(DA.rounds(), Math.max(1, DA.round(Math.min(DA.total(), DA.byId[id].rank))));
+    const open = t => { let r = usual; while (r < DA.rounds() && held(t, r)) r++; return held(t, r) ? usual : r; };
+    let team = DA.slot, r = open(team);
     const d = sheet(DA.byId[id].name, '');
-    const draw = () => keepFocus(d, () => d.querySelector('.in').innerHTML = `<div class="list"><label class="kv"><span>Kept By</span><select id="kt">${Array.from({ length: DA.teams }, (_, i) => `<option value="${i + 1}" ${team === i + 1 ? 'selected' : ''}>${esc(DA.manager(i + 1))}</option>`).join('')}</select></label>${stepper('r', 'Costs Round', r)}</div><button class="go" id="ksave">Save Keeper</button>`);
-    d.addEventListener('change', e => { if (e.target.id === 'kt') team = +e.target.value; });
+    const draw = () => keepFocus(d, () => d.querySelector('.in').innerHTML = `<div class="list"><label class="kv"><span>Kept By</span><select id="kt">${Array.from({ length: DA.teams }, (_, i) => `<option value="${i + 1}" ${team === i + 1 ? 'selected' : ''}>${esc(DA.manager(i + 1))}</option>`).join('')}</select></label>${stepper('r', 'Costs Round', r, held(team, r) ? `Replaces ${held(team, r).p ? esc(held(team, r).p.name) : 'another player'}` : '')}</div><button class="go" id="ksave">Save Keeper</button>`);
+    d.addEventListener('change', e => { if (e.target.id === 'kt') { team = +e.target.value; r = open(team); draw(); } });
     d.addEventListener('click', e => {
       const s = e.target.closest('[data-s]');
       if (s) { r = Math.max(1, Math.min(DA.rounds(), r + +s.dataset.s.split(':')[1])); draw(); }
