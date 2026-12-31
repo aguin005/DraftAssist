@@ -385,6 +385,7 @@ svg.rings{display:block}
 .pad{padding:12px var(--edge) 10px}
 /* A warning takes room, so the photo gives some and nothing below it is cut off. */
 @media(max-height:900px){.banner~.swipe .cut{height:15.5svh}}
+@media(max-height:840px){.banner~.swipe .cut{height:8.5svh}}
 @media(max-height:760px){.hold .dial svg{width:150px;height:150px}.hold .dial b{font-size:var(--fs-5xl)}.big b{font-size:var(--fs-3xl)}.one{padding-block:4px 2px;gap:6px}.one .line{padding:2px 0 2px}
   .one .cut{height:104px}.banner~.swipe .cut{height:64px}.feed .cut{height:84px}
   /* No room for three rows under the photo, so the facts stand side by side. */

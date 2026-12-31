@@ -92,3 +92,9 @@ test('sheets and Live leave the way they came and never hold the page while they
 test('a page that waits for the rankings says so', () => {
   assert.match(html, /<main class="loading" role="status">[^]*Loading rankings/);
 });
+
+test('a warning makes the photo smaller on your turn, so the text under it is not cut off', () => {
+  const sizes = [...css.matchAll(/@media\(max-height:(\d+)px\)\{(?:[^@]*?)\.banner~\.swipe \.cut\{(?:height:([\d.]+)(svh|px)|display:(none))/g)].map(m => [+m[1], m[4] ? 0 : m[3] === 'px' ? +m[2] : m[2] * m[1] / 100]);
+  assert.ok(sizes.length >= 4, 'four steps from tall to short phones');
+  sizes.reduce((a, b) => { assert.ok(b[0] < a[0] && b[1] < a[1], `at ${b[0]} px the photo must be smaller than at ${a[0]} px`); return b; });
+});
