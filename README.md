@@ -69,6 +69,8 @@ The app wears the colors of the player you are looking at, and sets his name as 
 
 The controls that float over the page are liquid glass: the tab bar, the draft bar, the top buttons and the Live controls. Hold the tab bar and slide to move between tabs. It shrinks as you scroll down and grows back as you scroll up. Chrome also bends what passes behind the edges, while iPhones show the blur and light without the bending. The glass turns solid if your device is set to reduce transparency or raise contrast.
 
+Sheets and Live slide back down when you close them, or pull them down by their top edge. In `app/app.js`, `leave()` and `pull()` do that, and every movement made by a script goes through `move()`, so Reduce Motion stops all of them.
+
 The typefaces are [Anybody](https://github.com/Etcetera-Type-Co/Anybody) and [Mona Sans](https://github.com/github/mona-sans), both under the SIL Open Font License, which is included in `app/fonts`.
 
 ## Where the numbers come from

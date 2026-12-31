@@ -69,3 +69,26 @@ test('the search sheet keeps its height above the keyboard, and plus and minus k
   assert.match(css, /dialog\.sheet\.tall\{height:calc\(\d+svh/); assert.match(js, /classList\.add\('tall'\)/);
   assert.match(css, /\.step\{flex:none;/);
 });
+
+test('everything you can tap answers the finger', () => {
+  const pressed = rules.filter(r => /:active/.test(r[0])).map(r => r[0]).join(',');
+  for (const k of ['.row', '.card[data-act]', '.plate', '.spot', '.alert', '.banner', 'button.line', '.plain', '.more', '.foot', '.ic', '.step button', '.strip button', '.dots button', '.seg button', '.tabs:not(.drag) button']) assert.ok(pressed.includes(k + ':active'), k + ' has no pressed state');
+  assert.match(read('app/glass.js'), /addEventListener\('touchstart'/);   // without it iPhones show none of them
+});
+
+test('Reduce Motion stops every movement made by a script', () => {
+  assert.equal(js.match(/\.animate\(/g).length, 1, 'only move() animates');
+  assert.match(js, /const move = [^\n]*calm\.matches \? null/);
+  for (const line of read('app/glass.js').split('\n').filter(l => l.includes('.animate('))) assert.match(line, /!calm\.matches/);
+  assert.match(css, /@media\(prefers-reduced-motion:reduce\)\{\*,\*::before,\*::after,\*::backdrop\{animation:none!important;transition:none!important\}\}/);
+});
+
+test('sheets and Live leave the way they came and never hold the page while they do', () => {
+  assert.match(js, /d\.close = v => \{ if \(d\.open\) leave\(/); assert.match(js, /if \(d\.open\) \{ leave\(d/);
+  assert.match(css, /\.going,\.going \*\{animation:none!important;pointer-events:none\}/);
+  assert.match(css, /\.bar,\.head\{touch-action:none/);   // or the browser takes the pull for a scroll
+});
+
+test('a page that waits for the rankings says so', () => {
+  assert.match(html, /<main class="loading" role="status">[^]*Loading rankings/);
+});

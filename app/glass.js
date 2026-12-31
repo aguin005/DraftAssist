@@ -88,6 +88,8 @@ const Glass = (() => {
   }
 
   // ---------- touch ----------
+  // iPhones only show a pressed state on pages that listen for touches.
+  addEventListener('touchstart', () => {}, { passive: true });
   // Glass glows from the point you press.
   addEventListener('pointerdown', e => {
     const el = e.target.closest && e.target.closest('.glass, .go'); if (!el) return;
