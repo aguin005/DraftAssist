@@ -470,6 +470,7 @@
     fresh = performance.now();
     let pos = 'All', q = '';
     const d = sheet('', `${field()}<div class="mount"></div>`), m = d.querySelector('.mount'), input = d.querySelector('.q');
+    d.classList.add('tall');
     const draw = () => {
       const t = mode === 'keep' ? 'Add a Keeper' : log ? `${who()}, Pick ${code(now())}` : 'Draft a Player';
       d.setAttribute('aria-label', t); d.querySelector('.bar h2').textContent = t;
