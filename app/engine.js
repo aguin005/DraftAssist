@@ -6,19 +6,37 @@ const DA = (() => {
   const SPOTS = ['QB', 'RB', 'WR', 'TE', 'FLEX', 'SF', 'K', 'DEF'];
   const RULES = () => ({ set: false, teams: 12, slot: 6, site: 'sleeper', ppr: 1, passTd: 4, tePrem: 0, lineup: { QB: 1, RB: 2, WR: 2, TE: 1, FLEX: 1, SF: 0, K: 1, DEF: 1, BN: 6 }, keepers: [], names: {} });
   const KEY = 'draftassist';
+  // Text as people search for it. Phones type curly apostrophes and nobody types the periods, so "AJ Brown", "Jamarr" and "St Brown" all find their man.
+  const plain = t => t.normalize('NFD').toLowerCase().replace(/[\u0300-\u036f'\u2018\u2019`.]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
   const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 
   let data = { season: 0, sources: {}, players: [] };
   let s = { rules: RULES(), marks: {}, draft: null, history: [] };
   let players = [], byId = {}, curve = [], memo = {};
   const subs = [];
-  const store = globalThis.localStorage;
+  let store = null;
+  try { store = globalThis.localStorage; } catch (e) { /* the browser blocks saved data */ }
   const save = () => { try { store && store.setItem(KEY, JSON.stringify({ ...s, season: data.season })); } catch (e) { /* private mode */ } };
   const emit = () => { memo = {}; archive(); save(); subs.forEach(f => f()); };
   const cached = (k, f) => k in memo ? memo[k] : (memo[k] = f());
 
   let seed = Date.now() % 4294967296;
   const rnd = () => { seed = (seed * 1664525 + 1013904223) % 4294967296; return seed / 4294967296; };
+
+  // Saved data can be old, half written or damaged. What still makes sense is kept, the rest starts fresh, so the app always opens.
+  function mend(o) {
+    const r = RULES(), is = x => !!x && typeof x === 'object' && !Array.isArray(x), was = is(o.rules) ? o.rules : {}, d = o.draft;
+    const num = (x, a, b, or) => Number.isInteger(x) && x >= a && x <= b ? x : or, one = (x, list, or) => list.includes(x) ? x : or;
+    const rules = { ...r, ...was, teams: num(was.teams, 2, 32, r.teams), site: one(was.site, Object.keys(SITES), r.site), ppr: one(was.ppr, [0, 0.5, 1], r.ppr), passTd: one(was.passTd, [4, 6], r.passTd), tePrem: one(was.tePrem, [0, 0.5, 1], r.tePrem) };
+    rules.slot = num(was.slot, 1, rules.teams, Math.min(r.slot, rules.teams));
+    rules.lineup = Object.fromEntries(Object.entries(r.lineup).map(([k, v]) => [k, num(is(was.lineup) ? was.lineup[k] : v, k === 'BN' ? 1 : 0, 20, v)]));
+    rules.keepers = Array.isArray(was.keepers) ? was.keepers.filter(k => is(k) && k.id && k.team > 0 && k.round > 0) : [];
+    rules.names = is(was.names) ? was.names : {};
+    return {
+      rules, marks: is(o.marks) ? o.marks : {}, history: Array.isArray(o.history) ? o.history.filter(h => is(h) && h.id && is(h.rings)) : [],
+      draft: is(d) && d.id && Array.isArray(d.picks) ? { ...d, log: Array.isArray(d.log) ? d.log : d.picks.map(() => 1) } : null
+    };
+  }
 
   // ---------- rankings for this league ----------
   const L = () => s.rules.lineup;
@@ -135,9 +153,11 @@ const DA = (() => {
   const spot = n => (n - 1) % s.rules.teams + 1;
   const teamAt = n => round(n) % 2 ? spot(n) : s.rules.teams - spot(n) + 1;
   const pickNo = (team, r) => (r - 1) * s.rules.teams + (r % 2 ? team : s.rules.teams - team + 1);
+  // Keepers beyond the current number of teams or rounds wait, in case you step back.
+  const keepers = () => s.rules.keepers.filter(k => k.team <= s.rules.teams && k.round <= rounds());
   const kept = () => cached('kept', () => {
     const m = {};
-    for (const k of s.rules.keepers) if (k.team <= s.rules.teams && k.round <= rounds()) m[pickNo(k.team, k.round)] = k.id;
+    for (const k of keepers()) m[pickNo(k.team, k.round)] = k.id;
     return m;
   });
   const order = () => cached('order', () => Array.from({ length: total() }, (_, i) => i + 1).filter(n => !kept()[n]));
@@ -176,6 +196,7 @@ const DA = (() => {
   // How much another player at this position helps a team.
   function need(pos, c) {
     if (pos === 'K' || pos === 'DEF') return c[pos] < starters(pos) ? 1 : 0;
+    if (!starters(pos) && !starters('SF') && (pos === 'QB' || !starters('FLEX'))) return 0;   // no spot in the lineup for him
     if (c[pos] < starters(pos)) return twoQB() ? 1 : { QB: 0.86, TE: 0.92 }[pos] || 1;   // both positions run deeper than one starter needs
     if (pos === 'QB') return over(c, 'QB') < starters('SF') ? 0.95 : over(c, 'QB') - starters('SF') > 0 ? 0.04 : twoQB() ? 0.5 : 0.28;
     if (flexUsed(c) < starters('FLEX')) return pos === 'TE' ? 0.7 : 0.94;
@@ -246,7 +267,8 @@ const DA = (() => {
   function options(pool, list, at, next, left, k) {
     const c = counts(list), ok = allowed(list, left), wait = {};
     for (const pos of POS) wait[pos] = next ? later(pos, next, pool).ev : 0;
-    return pool.filter(p => ok(p.pos) && s.marks[p.id] !== 'a').map(p => ({ p, chance: lasts(p, at) })).filter(o => o.chance >= 0.2)
+    const free = pool.filter(p => s.marks[p.id] !== 'a'), best = free.filter(p => ok(p.pos));
+    return (best.length ? best : free).map(p => ({ p, chance: lasts(p, at) })).filter(o => o.chance >= 0.2)
       .map(o => ({ ...o, score: o.chance ** 0.6 * need(o.p.pos, c) * taste(o.p) * (o.p.val + 0.9 * Math.max(0, o.p.val - wait[o.p.pos])) }))
       .sort((a, b) => b.score - a.score).slice(0, k);
   }
@@ -342,39 +364,55 @@ const DA = (() => {
     const w = list.map((p, i) => Math.exp(-i / 1.9) * (r > 3 ? clamp(need(p.pos, c) + 0.3, 0.3, 1.4) : 1));
     let x = rnd() * w.reduce((a, b) => a + b, 0), i = 0;
     while (i < w.length - 1 && (x -= w[i]) > 0) i++;
-    return list[i];
+    return list[i] || { id: '' };   // nobody is left to draft
   }
   const add = id => { if (s.draft && !done() && (id === '' || !taken().has(id))) { s.draft.picks.push(id); memo = {}; return 1; } return 0; };
 
   return {
     POS, SKILL, SITES, SPOTS,
-    get players() { return players; }, get byId() { return byId; }, get rules() { return s.rules; }, get marks() { return s.marks; }, get draft() { return s.draft; }, get history() { return s.history; },
+    get players() { return players; }, get byId() { return byId; }, get rules() { return s.rules; }, get keepers() { return keepers(); }, get marks() { return s.marks; }, get draft() { return s.draft; }, get history() { return s.history; },
     get season() { return data.season; }, get built() { return data.built; }, get sources() { return data.sources; }, get power() { return data.power || null; }, get teams() { return s.rules.teams; }, get slot() { return s.rules.slot; },
     rounds, spots, total, current, done, round, spot, teamAt, pickNo, myPicks, myTurn, myNext, myAfter, untilMe, manager, picksOf, taken, available, recent, made, order, kept,
     clubs, roster, counts, need, fills, wants, rivals, lasts, pct, later, advise, plan, alerts, gaps, stats, report, format, twoQB, worth,
+    plain,
     on(f) { subs.push(f); },
     seed(n) { seed = n; },
     load(d) {
       data = d;
       try {
         const o = JSON.parse(store.getItem(KEY));
-        if (o && o.rules) { const r = RULES(); s = { marks: o.marks || {}, draft: o.draft || null, history: o.history || [], rules: { ...r, ...o.rules, lineup: { ...r.lineup, ...o.rules.lineup } } }; }
+        if (o && o.rules) s = mend(o);
         // A new season keeps your league, lists and past reports. Last season's draft and keepers would be wrong for it.
         if (o && o.season && o.season < d.season) { s.draft = null; s.rules.keepers = []; }
       } catch (e) { /* first visit, or no storage */ }
       rebuild(); emit();
     },
-    // League rules can change at any time, also during a draft.
+    // League rules can change at any time, also during a draft. A draft with more picks than the new size has room for
+    // stays as it is: a finished one makes way and keeps its report, a running one keeps the old size.
     change(patch) {
+      const was = s.rules, over = done();
       s.rules = { ...s.rules, ...patch, set: true, lineup: { ...s.rules.lineup, ...(patch.lineup || {}) } };
       s.rules.slot = clamp(s.rules.slot, 1, s.rules.teams);
-      s.rules.keepers = s.rules.keepers.filter(k => k.team <= s.rules.teams && k.round <= rounds());
       rebuild();
-      if (s.draft) s.draft.picks.length = Math.min(s.draft.picks.length, order().length);
+      const moved = s.rules.teams !== was.teams, spare = order().length - made().length;
+      if (over && (moved || spare < 0)) s.draft = null;
+      if (!over && s.draft && (spare < 0 || (!spare && moved))) { s.rules = was; rebuild(); }
       emit();
     },
     mark(id, m) { if (s.marks[id] === m) delete s.marks[id]; else s.marks[id] = m; emit(); },
-    keep(id, team, r) { s.rules.keepers = s.rules.keepers.filter(k => k.id !== id && !(k.team === team && k.round === r)).concat(team ? [{ id, team, round: r }] : []); s.rules.set = true; rebuild(); emit(); },
+    // Adds a keeper, or removes him without a team. Picks already made stay where they are: a keeper takes the place of
+    // whoever was picked there, and a removed one leaves a pick without a name. A finished draft makes way and keeps its report.
+    keep(id, team, r) {
+      const old = kept(), was = board(), at = current(), n = made().length;
+      if (done()) s.draft = null;
+      s.rules.keepers = s.rules.keepers.filter(k => k.id !== id && !(k.team === team && k.round === r)).concat(team ? [{ id, team, round: r }] : []); s.rules.set = true;
+      rebuild();
+      if (made().length) {
+        s.draft.picks = order().filter(x => x < at).map(x => old[x] ? '' : was[x] || '');
+        if (made().length !== n) s.draft.log = made().map(() => 1);
+      }
+      emit();
+    },
     start(kind, slot = s.rules.slot) { s.rules.slot = clamp(slot, 1, s.rules.teams); s.draft = { id: Date.now().toString(36), kind, at: new Date().toISOString(), picks: [], log: [] }; emit(); },
     end() { s.draft = null; emit(); },
     forget(id) { s.history = s.history.filter(h => h.id !== id); emit(); },

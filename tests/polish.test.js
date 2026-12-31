@@ -64,3 +64,8 @@ test('heights fit under the browser bar, and the focus ring stays', () => {
   assert.deepEqual(none, ['.find input:focus-visible']);   // the whole field wears that ring
   assert.match(css, /\.find:focus-within\{outline:3px solid var\(--flag\)/);
 });
+
+test('the search sheet keeps its height above the keyboard, and plus and minus keep their size', () => {
+  assert.match(css, /dialog\.sheet\.tall\{height:calc\(\d+svh/); assert.match(js, /classList\.add\('tall'\)/);
+  assert.match(css, /\.step\{flex:none;/);
+});

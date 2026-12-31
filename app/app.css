@@ -57,6 +57,7 @@ main::-webkit-scrollbar{display:none}
 .nav p{margin:0 0 3px;font-size:var(--fs-sm);color:var(--dim)}
 /* Small text is never thin, and no line ends with a word alone. */
 p,small{text-wrap:pretty}
+.poster p,.head span,.bar h2,.kv>span{overflow-wrap:anywhere}   /* a rival's name can be one long word */
 small,.sub,.nav p,.foot,.ax,.bars.lab span,.hero div span,.dial div span{font-weight:500}
 h1{margin:0;font:700 var(--fs-2xl)/1.1 var(--show);font-stretch:128%}
 h2{margin:32px 0 12px;font:700 var(--fs-lg)/1.2 var(--show);font-stretch:118%}
@@ -313,6 +314,7 @@ svg.rings{display:block}
 .club header>b:last-child{font-size:var(--fs-lg)}
 .club h2{margin:0;font-size:var(--fs-lg);font-stretch:115%;line-height:1.1}
 .club small{display:block;font-size:var(--fs-sm);line-height:1.3;color:var(--dim)}
+@media(max-width:350px){.club header{column-gap:8px}.club h2{font-stretch:100%}}
 .spots{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:6px}
 .spot{position:relative;display:block;min-width:0;border-radius:var(--r-md);padding:6px 5px 9px;background:var(--glass);text-align:center;overflow:hidden}
 .spot .bust{height:54px;margin:0 -5px 6px;--k:var(--rim);--h:60%;background:linear-gradient(0deg,var(--fade))}
@@ -382,6 +384,8 @@ dialog.sheet{--sheet:color-mix(in oklab,var(--night) 80%,transparent);margin:aut
   box-shadow:inset 0 1px 1px rgb(var(--chalk-rgb)/.4),inset 0 0 0 .5px rgb(var(--chalk-rgb)/.2),0 20px 60px var(--shade);-webkit-backdrop-filter:blur(30px) saturate(1.8);backdrop-filter:blur(30px) saturate(1.8)}
 dialog.sheet.his{--night:color-mix(in oklab,var(--c1) 82%,var(--ink));--k:color-mix(in oklab,var(--c2) 60%,transparent);--h:100%;background:radial-gradient(94% 310px at 100% 0,var(--fade)),var(--sheet)}
 dialog.sheet[open]{display:flex;flex-direction:column}
+/* A sheet with a search field keeps its height, so the field stays above the keyboard when only a few names are left. */
+dialog.sheet.tall{height:calc(92svh - 8px)}
 dialog.sheet::backdrop{background:var(--glass2);animation:fade .25s}
 .in{overflow-y:auto;scrollbar-width:none;padding:8px var(--edge) max(24px,calc(var(--safe) - 6px));--v:18px;-webkit-mask:linear-gradient(var(--veil));mask:linear-gradient(var(--veil))}
 .bar{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;padding:18px 14px 6px var(--edge)}
@@ -397,7 +401,7 @@ dialog.sheet::backdrop{background:var(--glass2);animation:fade .25s}
 .picks .kv>span:nth-child(2){flex:1;text-align:left!important}
 .picks .shot{flex:none}
 .stripe{flex:none;width:var(--tile);height:var(--tile);border-radius:var(--r-md);background:var(--lift)}
-.step{display:flex;align-items:center;background:var(--lift);border-radius:var(--r-pill)}
+.step{flex:none;display:flex;align-items:center;background:var(--lift);border-radius:var(--r-pill)}
 .step button{width:50px;height:46px;border-radius:var(--r-pill);text-align:center;font-size:var(--fs-xl);line-height:1}
 .step output{min-width:36px;text-align:center;font:700 var(--fs-lg)/1 var(--show)}
 .mid{text-align:center;display:grid;justify-items:center;gap:8px;padding:2px 0 18px}
