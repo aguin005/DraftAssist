@@ -73,6 +73,25 @@
     });
   }
 
+  // A gesture introduces itself once, the first time its screen is seen: it moves a little, with one line of words that
+  // leaves for good when the gesture is used or the line is closed. Kept apart from the drafts, so those stay as they are.
+  const TOLD = 'draftassist-told', hints = {};
+  function hint(k) {
+    if (hints[k] === undefined) {
+      hints[k] = false;
+      try { const list = (localStorage.getItem(TOLD) || '').split(' ').filter(Boolean); if (!list.includes(k)) { localStorage.setItem(TOLD, [...list, k].join(' ')); hints[k] = true; } } catch (err) { /* without storage it would come back every time, so it stays away */ }
+    }
+    return hints[k];
+  }
+  const tip = (k, text) => hint(k) ? `<p class="tip" data-tip="${k}"><span>${text}</span><button class="ic" data-act="told:${k}" id="tip-${k}" aria-label="Close this tip">${icon('close', 16)}</button></p>` : '';
+  function told(k) {
+    hints[k] = false;
+    document.querySelectorAll(`[data-tip="${k}"]`).forEach(e => { const a = move(e, [{ opacity: 1 }, { opacity: 0 }], 160, 'ease-out', { fill: 'forwards' }), go = () => {
+      const next = e.nextElementSibling, y = next && next.getBoundingClientRect().top; e.remove();
+      if (next) move(next, [{ transform: `translateY(${y - next.getBoundingClientRect().top}px)` }, { transform: 'none' }], 380);
+    }; if (a) a.onfinish = go; else go(); });
+  }
+
   // ---------- sheets that move ----------
   // A sheet goes back down where it came from. It leaves as a popover: still on top, while the page behind it already answers.
   // Browsers without popovers close it at once. v is the speed of the finger that threw it, in pixels per millisecond.
@@ -271,20 +290,104 @@
     if (!fall.length && !early.length) return '';
     return `<h2>Trends</h2><div class="list">${fall.map(p => line(p, 1, '+' + (n - p.rank), `Still here, ranked ${nth(p.rank)}`)).join('')}${early.map(x => line(x.p, 0, x.n - x.p.rank, `Went early to ${esc(DA.manager(DA.teamAt(x.n)))}`)).join('')}</div>`;
   }
+  // Look ahead. One bar for each coming pick, yours in yellow, and a lens to slide along them. The plates below drain as the
+  // odds fall. Every number comes from DA.lasts(), worked out for all the picks before a finger touches it.
+  const look = (() => {
+    const PAD = 12, clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+    let picks = [], mine = [], tips = [], box, rule, lens, bars, rows, shown = [], x = 0, v = 0, goal = 0, frame = 0, last = 0, held = null, said = -1, W = 1, lag = 0, key = '', later, eye;
+    const at = k => PAD + k / (picks.length - 1) * (W - 2 * PAD), list = a => a.length > 1 ? `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}` : a[0];
+    // From the pick on the clock, or the one after yours, past your next one. Keepers' picks are never made, so they are not here.
+    function html(players) {
+      const up = DA.myTurn(), all = DA.order().filter(n => up ? n > now() : n >= now()), own = all.reduce((a, n, i) => DA.teamAt(n) === DA.slot ? [...a, i] : a, []);
+      picks = own.length ? all.slice(0, Math.max(own[0] + 15, own[1] + 3 < 48 ? own[1] + 3 : 0)) : []; mine = own.filter(i => i < picks.length); tips = players;
+      if (picks.length < 3) { picks = []; return `<p class="sub note">Rings show the chance of lasting to pick ${up ? DA.myAfter() : DA.myNext()}.</p><div class="plates">${players.map(a => plate(a.p, a.p.pos, mini(up ? a.lasts : a.chance))).join('')}</div>`; }
+      return `<div class="look mine"><p class="top2"><span>Estimated chance to reach</span><b>Pick ${picks[mine[0]]}</b></p><div class="rule" id="look" role="slider" tabindex="0" aria-label="Look ahead to a pick" aria-valuemin="${picks[0]}" aria-valuemax="${picks[picks.length - 1]}">${picks.map((n, i) => `<i${mine.includes(i) ? ' class="me"' : ''}></i>`).join('')}<span class="lens"></span></div><p class="sub turn"><span>Your next pick</span></p></div>
+        <div class="plates drain">${players.map(a => plate(a.p, a.p.pos, mini(up ? a.lasts : a.chance))).join('')}</div>`;
+    }
+    // The page was drawn: take up the new pieces. The lens stays where it was as long as nobody has picked.
+    function begin() {
+      cancelAnimationFrame(frame); clearTimeout(later); if (eye) eye.disconnect(); frame = 0; held = null; v = lag = 0; said = -1; box = $('main .look');
+      if (!box || !picks.length) { box = null; return; }
+      const k = `${DA.draft.id}:${DA.made().length}:${picks.length}:${DA.slot}`; if (k !== key) goal = mine[0]; key = k; x = goal;
+      rule = box.children[1]; lens = rule.lastChild; bars = [...rule.querySelectorAll('i')]; shown = [];
+      rows = [...box.nextElementSibling.children].map((b, i) => {
+        b.insertAdjacentHTML('afterbegin', '<span class="fill"></span>'); const c = b.querySelectorAll('.end circle')[1];
+        return { fill: b.firstChild, who: b.querySelector('.who'), lead: b.querySelector('.lead'), ring: b.querySelector('.end svg'), arc: c, len: 2 * Math.PI * c.getAttribute('r'), txt: b.querySelector('.end text'), odds: picks.map(n => DA.lasts(tips[i].p, n)), was: '' };
+      });
+      size(); draw();
+      rule.addEventListener('pointerdown', down);
+      rule.addEventListener('keydown', e => { const d = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1, PageUp: 5, PageDown: -5, Home: -99, End: 99 }[e.key]; if (d) { e.preventDefault(); used(); go(clamp(Math.round(goal) + d, 0, picks.length - 1)); } });
+      if (!window.IntersectionObserver) return;
+      eye = new IntersectionObserver(([e]) => { if (e.isIntersecting && hint('look')) { eye.disconnect(); said = -1; draw(); if (!calm.matches && !held) later = setTimeout(nudge, 500); } }, { threshold: 1, rootMargin: '0px 0px -150px' }); eye.observe(rule);
+    }
+    const size = () => { W = rule.clientWidth; bars.forEach((b, i) => { b.style.left = at(i) + 'px'; }); };
+    function draw() {
+      const n = picks.length, k = clamp(x, 0, n - 1), i = Math.min(n - 2, Math.floor(k)), f = k - i;
+      lens.style.transform = `translateX(${at(x).toFixed(2)}px)`;
+      // The picks under the lens stand taller, like under a loupe.
+      bars.forEach((b, j) => { const d = j - x, g = Math.abs(d) > 4 ? 0 : Math.exp(-(d * d) / 1.1); if (shown[j] === g) return; shown[j] = g; const me = b.className === 'me'; b.style.transform = `scale(${(1 + 0.35 * g).toFixed(3)},${((me ? 0.8 : 0.34) + (me ? 0.2 : 0.42) * g).toFixed(3)})`; });
+      rows.forEach(r => {
+        const o = r.odds[i] + (r.odds[i + 1] - r.odds[i]) * f, t = DA.pct(o); if (r.was !== t) { r.was = t; r.txt.textContent = t; r.ring.setAttribute('aria-label', t); }
+        r.arc.setAttribute('stroke-dasharray', `${Math.max(0.01, o * r.len).toFixed(2)} ${r.len.toFixed(2)}`); r.arc.style.opacity = clamp(o * 25, 0, 1);
+        r.fill.style.transform = `translateX(${((o - 1) * 100).toFixed(2)}%)`; r.who.style.opacity = r.lead.style.opacity = 0.5 + 0.5 * clamp(o / 0.2, 0, 1);
+      });
+      const p = Math.round(k); if (p === said) return; said = p;
+      const pick = picks[p], t = DA.teamAt(pick), me = t === DA.slot, w = DA.wants(t), own = mine.indexOf(p);
+      const text = me ? (!own ? 'Your next pick' : mine[own - 1] === p - 1 ? 'Yours too, right after it' : 'Your pick after that') : `${DA.manager(t)} picks${pick === now() ? ' now' : ''}${w.length ? ', still needs ' + list(w) : ''}`;
+      box.classList.toggle('mine', me); box.firstChild.lastChild.textContent = 'Pick ' + pick;
+      box.lastElementChild.firstChild.textContent = hints.look ? 'Slide to look ahead' : text; box.classList.toggle('new', !!hints.look);
+      rule.setAttribute('aria-valuenow', pick); rule.setAttribute('aria-valuetext', `Pick ${pick}. ${text}`);
+    }
+    function used() { clearTimeout(later); if (hints.look) { hints.look = false; said = -1; } }
+    // The first time it comes into view, the lens looks ahead by itself and comes back.
+    function nudge() { const home = goal; go(Math.min(picks.length - 1, home + 3)); later = setTimeout(() => go(home), 620); }
+    function go(to) { goal = to; if (calm.matches) { x = to; v = 0; return draw(); } if (!frame) { last = 0; frame = requestAnimationFrame(tick); } }
+    function tick(t) {
+      let dt = last ? Math.min(0.034, (t - last) / 1000) : 1 / 60; last = t; frame = 0;
+      if (held) {   // the lens catches up with the finger, then stays on it
+        lag *= Math.exp(-dt * 22); if (Math.abs(lag) < 0.01) lag = 0; x = held.to + lag; draw(); if (lag) frame = requestAnimationFrame(tick); return;
+      }
+      for (; dt > 0; dt -= 0.004) { const h = Math.min(dt, 0.004); v += (-150 * (x - goal) - 19 * v) * h; x += v * h; }
+      if (Math.abs(x - goal) < 0.004 && Math.abs(v) < 0.03) { x = goal; v = 0; return draw(); }
+      draw(); frame = requestAnimationFrame(tick);
+    }
+    // Your own picks hold the lens a little.
+    const sticky = k => { for (const m of mine) { const d = k - m; if (Math.abs(d) < 0.9) return m + Math.sign(d) * 0.9 * (Math.abs(d) / 0.9) ** 2.2; } return k; };
+    const where = e => sticky(clamp((e.clientX - rule.getBoundingClientRect().left - PAD) / (W - 2 * PAD) * (picks.length - 1), 0, picks.length - 1));
+    function down(e) {
+      if (e.button > 0 || !e.isPrimary || innerWidth < 481 && (e.clientX < 20 || e.clientX > innerWidth - 20)) return;   // the edges belong to the phone's own back swipe
+      try { rule.setPointerCapture(e.pointerId); } catch (err) { /* the finger is already gone */ }
+      used(); const to = where(e); held = { id: e.pointerId, to, back: goal, log: [[e.timeStamp, to]] }; lag = calm.matches ? 0 : x - to; v = 0; rule.classList.add('on');
+      if (calm.matches) { x = to; draw(); } else if (!frame) { last = 0; frame = requestAnimationFrame(tick); }
+    }
+    addEventListener('pointermove', e => {
+      if (!held || e.pointerId !== held.id) return; held.to = where(e); held.log.push([e.timeStamp, held.to]); while (held.log.length > 2 && e.timeStamp - held.log[0][0] > 90) held.log.shift();
+      if (!frame) { x = held.to; draw(); }
+    });
+    const up = e => {
+      if (!held || e.pointerId !== held.id) return; const h = held, a = h.log[0], b = h.log[h.log.length - 1], dt = b[0] - a[0]; held = null; rule.classList.remove('on');
+      if (e.type !== 'pointerup') return go(h.back);   // the page scrolled, or a call came in
+      v = dt > 8 && e.timeStamp - b[0] < 80 ? clamp((b[1] - a[1]) / dt * 1000, -90, 90) : 0;
+      const end = x + v * 0.12; go(mine.slice().sort((p, q) => Math.abs(p - end) - Math.abs(q - end))[0]);   // it settles on one of your picks
+    };
+    addEventListener('pointerup', up); addEventListener('pointercancel', up);
+    addEventListener('resize', () => { if (!box || !box.isConnected) return; if (held) { const h = held; held = null; rule.classList.remove('on'); go(h.back); } shown = []; size(); draw(); });
+    return { html, begin };
+  })();
   function pickCard() {
-    const tips = DA.advise(3);
+    const tips = DA.advise(5);
     if (!DA.myTurn()) {
       const n = DA.untilMe(), left = DA.order().length - DA.made().length, prior = DA.recent(1)[0];
       ui.face = prior && prior.p || tips[0] && tips[0].p;
       return `<section class="poster"><p>${n ? 'You are up in' : 'Your team is set, with'}</p><div class="line">${fit(String(n || left), 150, 210, 150, 'left')}</div><p>${n ? (n === 1 ? 'pick' : 'picks') : (left === 1 ? 'pick' : 'picks') + ' left'}. ${esc(who())} is picking now.</p>${action()}</section>
-        ${alertCard()}${tips.length ? `<h2>Could Reach You</h2><p class="sub note">Rings show the chance of lasting to pick ${DA.myNext()}.</p><div class="plates">${tips.map(a => plate(a.p, a.p.pos, mini(a.chance))).join('')}</div>` : ''}`;
+        ${alertCard()}${tips.length ? `<h2>Could Reach You</h2>${look.html(tips)}` : ''}`;
     }
     if (!tips.length) { ui.face = null; return `<section class="poster"><p><b class="flag">You are up.</b> Nobody on the list is left.</p><button class="go" id="any" data-act="any">Log Your Pick</button></section>`; }
     const [a, ...rest] = tips, p = a.p;
     ui.face = p;
     return `<section class="poster"><p><b class="flag">You are up.</b> ${a.fills}.</p><button class="line" id="lead" data-act="player:${p.id}" aria-label="${esc(p.name)}, details"><span class="top"><small>${esc(p.first)}${tag(p)}</small>${shot(p, 'cut')}</span>${fit(p.last, 96, 150)}</button><p>${brief(p)}, ranked ${nth(p.rank)}. ${a.next ? risk(a.lasts, a.next) : 'This is your last pick.'}${a.wait ? ' If you wait, expect ' + stop(esc(a.wait.name)) : ''}</p>
       <div class="two"><button class="go alt" id="open" data-act="live">Open Live</button>${go('draft', 'draft:' + p.id, 'Draft ' + p.last, 'Draft')}</div></section>
-      ${alertCard()}${rest.length ? `<h2>Also Consider</h2>${a.next ? `<p class="sub note">Rings show the chance of lasting to pick ${a.next}.</p>` : ''}<div class="plates">${rest.map(x => plate(x.p, x.p.pos, x.next ? mini(x.lasts) : '')).join('')}</div>${more('any', 'any', 'Someone Else')}` : ''}`;
+      ${alertCard()}${rest.length ? `<h2>Also Consider</h2>${a.next ? look.html(rest) : `<div class="plates">${rest.map(x => plate(x.p, x.p.pos, '')).join('')}</div>`}${more('any', 'any', 'Someone Else')}` : ''}`;
   }
   const ringCard = () => { const s = DA.stats(); return `<h2>Team Rings</h2><button class="card" id="rc" data-act="tab:team"><span class="rc">${rings('sum', trio(s), 138, 17, 2, trioText(s))}${legend(s)}</span></button>`; };
   const during = () => `${pickCard()}${ringCard()}<div class="pair">${clock()}${runs()}</div>${trends()}`;
@@ -431,9 +534,9 @@
         ${DA.SKILL.includes(a.p.pos) ? `<p class="big"><b>${a.p.rank}</b><span>${a.p.gap >= 4 ? `Overall rank, ${a.p.gap} spots cheaper on your site` : 'Overall rank'}</span></p>` : ''}
         ${a.next ? `<p class="big"><b>${a.lasts < 0.25 ? `${DA.pct(1 - a.lasts)}</b><span>Likely gone by` : `${DA.pct(a.lasts)}</b><span>Chance of lasting to`} pick ${a.next}</span></p>` : ''}</div>
         <p class="wait">${a.wait ? 'If you wait, expect ' + stop(esc(a.wait.name)) : a.next ? '' : 'This is your last pick.'}</p></section>`).join('')}</div>
-      <div class="dots">${tips.map((a, i) => `<button data-act="page:${i}" id="dot${i}" aria-label="Suggestion ${i + 1}: ${esc(a.p.name)}" ${i === ui.page ? 'aria-current="true"' : ''}><i></i></button>`).join('')}</div>
+      <div class="dots${tips.length > 1 && hint('squeeze') ? ' new' : ''}">${tips.map((a, i) => `<button data-act="page:${i}" id="dot${i}" aria-label="Suggestion ${i + 1}: ${esc(a.p.name)}" ${i === ui.page ? 'aria-current="true"' : ''}><i></i></button>`).join('')}${tips.length > 1 ? `<p class="cap" aria-hidden="true">${tips[0].next ? `Chance of lasting to pick ${tips[0].next}` : 'Your last pick'}</p>${hint('squeeze') ? '<button class="say" data-act="heard">Pull up to compare them all</button>' : ''}<button class="all" id="lall" data-act="compare" aria-pressed="false" aria-label="Compare all ${tips.length}">${icon('players')}</button>` : ''}</div>
       <div class="ctl"><button id="lundo" data-act="undo" ${DA.made().length ? '' : 'disabled'}><span class="glass">${icon('undo')}</span>Undo</button>
-      <button class="main" id="ldraft" data-act="draft:${p.id}" aria-label="Draft ${esc(p.name)}"><span class="glass gold">${icon('check')}</span>Draft</button>
+      <button class="main" id="ldraft" data-act="draft:${p.id}" aria-label="Draft ${esc(p.name)}"><span class="glass gold">${icon('check')}</span><b>Draft</b></button>
       <button id="lany" data-act="any"><span class="glass">${icon('find')}</span>Other</button></div>`;
   }
   function liveHold() {
@@ -461,6 +564,179 @@
     const b = $('#ldraft'); b.dataset.act = 'draft:' + a.p.id; b.setAttribute('aria-label', 'Draft ' + a.p.name);
     document.querySelectorAll('#live .dots button').forEach((d, k) => k === i ? d.setAttribute('aria-current', 'true') : d.removeAttribute('aria-current'));
   }
+  // The cards of Live have no room to scroll, so that a finger can pull them. What doesn't fit takes from the photo first, then from the name.
+  function snug() {
+    const w = $('#live .swipe'); if (!w) return;
+    const cards = [...w.children], over = () => Math.max(...cards.map(c => c.scrollHeight - c.clientHeight)), names = [...w.querySelectorAll('.fit')];
+    w.classList.remove('snug', 'bare', 'over');
+    names.filter(n => n.dataset.full).forEach(n => { [n.dataset.s, n.dataset.x] = n.dataset.full.split(','); delete n.dataset.full; n.removeAttribute('data-ok'); }); fitAll();
+    let o = over();
+    const cut = w.querySelector('.cut');
+    if (o > 0 && cut) { const h = cut.offsetHeight - o; w.style.setProperty('--cut', h + 'px'); w.classList.add(h < 44 ? 'bare' : 'snug'); o = over(); }
+    for (let i = 0; o > 0 && i < 3; i++, o = over()) {
+      const tall = Math.max(...names.map(n => parseFloat(n.style.fontSize)));
+      names.forEach(n => { n.dataset.full = n.dataset.full || `${n.dataset.s},${n.dataset.x}`; n.dataset.x = Math.max(44, tall - o - 1); n.dataset.s = Math.min(n.dataset.s, n.dataset.x); n.removeAttribute('data-ok'); }); fitAll();
+    }
+    w.classList.toggle('over', o > 0);   // a phone on its side: the cards scroll as they always did
+  }
+  // Squeeze to compare. Pull the player up and all the suggestions fold into one stack, his big name into his own plate.
+  // t runs from 0, one player, to 1, the stack. It follows the finger, can be caught on its way, and a spring does the rest.
+  const deck = (() => {
+    const STEPS = [50, 62.5, 75, 87.5, 100, 112.5, 125, 137.5, 150], pts = new Map(), GAP = 6;
+    const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x)), blend = (a, b, k) => a + (b - a) * k, put = (e, k, v) => { if (e[k] !== v) e[k] = v; };
+    let el, swipe, cards, tips = [], plates = [], hero = 0, t = 0, v = 0, goal = 0, frame = 0, last = 0, H = 0, D = 220, big = null, held = null, moved = false, later, key = '';
+    const ready = () => !!el && el.isConnected && el.previousElementSibling === swipe;
+    // How wide each name is at a few letter widths, so every size in between is looked up and never measured.
+    function measure(names) {
+      const box = document.createElement('div'); box.style.cssText = 'position:absolute;visibility:hidden;left:0;top:0;width:0;height:0;overflow:hidden';
+      box.innerHTML = names.map(n => STEPS.map(s => `<b class="fit" data-ok style="position:absolute;font-size:100px;font-stretch:${s}%">${esc(n)}</b>`).join('')).join('');
+      el.append(box); const w = [...box.children].map(b => b.getBoundingClientRect().width / 100); box.remove();
+      return names.map((n, i) => w.slice(i * STEPS.length, (i + 1) * STEPS.length));
+    }
+    const stretch = (w, want) => { if (want <= w[0]) return 50; for (let i = 1; i < w.length; i++) if (want <= w[i]) return blend(STEPS[i - 1], STEPS[i], (want - w[i - 1]) / (w[i] - w[i - 1])); return 150; };
+    // Live was drawn: start over, or stay a stack if it still shows the same pick. Building waits until Live has arrived.
+    function begin(k) {
+      const stacked = k && k === key && goal === 1;
+      clearTimeout(later); still(); cancelAnimationFrame(frame); pts.clear(); key = k; el = cards = held = null; frame = t = v = goal = 0;
+      const w = $('#live .swipe'), all = $('#lall'); if (!k || !all) return;
+      w.inert = false; all.setAttribute('aria-pressed', false); all.parentElement.classList.remove('stacked'); all.parentElement.style = ''; $('#ldraft b').textContent = 'Draft';
+      all.hidden = w.classList.contains('over') || w.clientHeight < w.children.length * 48 + 10;   // too low for a stack: the cards stay as they are
+      if (all.hidden) return heard();
+      w.addEventListener('pointerdown', down); w.addEventListener('touchmove', mine, { passive: false });
+      if (stacked) { build(); t = goal = 1; return draw(); }
+      later = setTimeout(() => { if (!ready()) build(); if (hint('squeeze')) nudge(); }, calm.matches ? 50 : 1000);
+    }
+    function build() {
+      clearTimeout(later); swipe = $('#live .swipe'); tips = DA.advise(5); cards = [...swipe.children]; hero = ui.page;
+      el = document.createElement('div'); el.className = 'deck'; el.setAttribute('role', 'group'); el.setAttribute('aria-label', 'Compare the suggested players');
+      el.innerHTML = tips.map((a, i) => `<button class="sq" data-i="${i}" tabindex="-1" style="${paint(a.p)}" aria-label="${esc(a.p.name)}, ${brief(a.p)}${a.next ? `, ${DA.pct(a.lasts)} chance of lasting to pick ${a.next}` : ''}. Open"><i class="bg"></i><small class="top1"><span class="fn">${esc(a.p.first)}${tag(a.p)}</span><span class="rs">${DA.marks[a.p.id] ? '  ' : ', '}${a.p.pos}${a.p.posRank}${DA.SKILL.includes(a.p.pos) ? `, ${nth(a.p.rank)} overall` : ''}</span></small><b class="fit" data-ok>${esc(a.p.last)}</b><small class="why">${a.fills}</small><span class="end">${a.next ? mini(a.lasts) : ''}</span></button>`).join('');
+      swipe.after(el);
+      plates = [...el.children].map(b => ({ b, bg: b.children[0], top: b.children[1], fn: b.querySelector('.fn'), rs: b.querySelector('.rs'), nm: b.children[2], why: b.children[3], end: b.children[4] }));
+      measure(tips.map(a => a.p.last)).forEach((w, i) => { plates[i].w = w; });
+      lay(); el.addEventListener('pointerdown', down);
+      el.addEventListener('click', e => { const b = e.target.closest('.sq'); if (!b || moved && e.detail || t < 0.6 || !goal) return; pick(+b.dataset.i); go(0); if (!e.detail) $('#lall').focus(); });
+    }
+    function lay() {
+      H = swipe.offsetHeight; D = clamp(H * 0.42, 130, 240); el.style.top = swipe.offsetTop + 'px'; el.style.height = H + 'px';
+      const n = plates.length, ph = Math.min(104, Math.floor((H - 16 - GAP * (n - 1)) / n)), top = Math.max(8, (H - n * ph - (n - 1) * GAP) / 2), three = ph >= 86, ring = Math.min(48, ph - 8), W = plates[0].b.offsetWidth - 32 - (tips[0].next ? ring + 14 : 0);
+      plates.forEach((p, i) => {
+        p.y = top + i * (ph + GAP); p.b.style.height = ph + 'px'; p.b.style.setProperty('--rs', ring + 'px'); p.ph = ph; p.top.style.width = p.why.style.width = W + 'px';
+        const wide = p.w[p.w.length - 1], S = Math.min(ph * (three ? 0.46 : 0.56), ph - 25, Math.max(ph * (three ? 0.4 : 0.5), W / wide)), small = Math.min(S, W / p.w[0]), y0 = (ph - small - 21 - (three ? 20 : 0)) / 2;
+        p.S = small; p.W = Math.min(W, small * wide); p.mid = y0 + 21 + small / 2; p.ty = y0;
+        p.top.style.top = y0 + 'px'; p.why.style.top = y0 + 23 + small + 'px'; p.why.style.display = three ? '' : 'none';
+        name(p, p.S, p.W, 16, p.mid);
+      });
+      grab();
+    }
+    const name = (p, S, W, x, mid) => { p.nm.style.fontSize = S.toFixed(2) + 'px'; p.nm.style.fontStretch = stretch(p.w, W / S).toFixed(2) + '%'; p.nm.style.transform = `translate(${x.toFixed(2)}px,${(mid - S / 2).toFixed(2)}px)`; };
+    // Where the big name and the first name stand on the card, seen from their place in the stack.
+    function grab() {
+      const c = cards[hero], p = plates[hero], nm = c.querySelector('.fit'), fn = c.querySelector('.first');
+      nm.getAnimations().forEach(a => a.finish());
+      const box = el.getBoundingClientRect(), a = nm.getBoundingClientRect(), f = fn.getBoundingClientRect(), left = c.getBoundingClientRect().left + p.b.offsetLeft;
+      big = { S: parseFloat(nm.style.fontSize), W: a.width, x: a.left - left, mid: a.top - box.top + a.height / 2 - p.y, fx: f.left - left - 16, fy: f.top - box.top + f.height / 2 - p.y - (p.ty + 9), k: parseFloat(getComputedStyle(fn).fontSize) / parseFloat(getComputedStyle(p.fn).fontSize), hide: [nm, fn], fade: [...c.querySelectorAll('.cut,.role,.facts,.wait')] };
+    }
+    // The player who folds away or opens.
+    function pick(i) {
+      if (i !== hero || i !== ui.page) { still(); hero = i; swipe.style.scrollSnapType = 'none'; swipe.scrollLeft = i * swipe.clientWidth; swipe.style.scrollSnapType = ''; sync(i); }
+      grab(); draw();
+    }
+    const still = () => { if (cards) cards.forEach(c => c.querySelectorAll('.fit,.first,.cut,.role,.facts,.wait').forEach(e => { e.style.visibility = e.style.opacity = e.style.transform = ''; })); };
+    function draw() {
+      const on = t > 0.0005, h = plates[hero], o = clamp((t - 0.24) / 0.5), late = clamp((t - 0.5) / 0.5), out = clamp(1 - t / 0.27), up = t > 0.5, row = $('#live .dots');
+      el.classList.toggle('on', on); swipe.inert = t === 1;
+      row.classList.toggle('stacked', up); $('#lall').setAttribute('aria-pressed', up);
+      const say = $('#ldraft b'); put(say, 'textContent', up ? 'Draft ' + tips[hero].p.last : 'Draft');
+      row.style.setProperty('--dots', clamp(1 - t * 2)); row.style.setProperty('--late', late);
+      plates.forEach((p, i) => { put(p.b, 'tabIndex', up ? 0 : -1); p.b.classList.toggle('on', i === hero); });
+      if (!on) return still();
+      plates.forEach((p, i) => {
+        if (i === hero) {
+          p.b.style.transform = `translateY(${p.y}px)`; p.b.style.opacity = 1; p.b.style.zIndex = 1; p.bg.style.opacity = o; p.end.style.opacity = p.rs.style.opacity = p.why.style.opacity = late;
+          name(p, big.S * (p.S / big.S) ** t, blend(big.W, p.W, t), blend(big.x, 16, t), blend(big.mid, p.mid, t));
+          p.fn.style.transform = `translate(${blend(big.fx, 0, t)}px,${blend(big.fy, 0, t)}px) scale(${blend(big.k, 1, t)})`;
+        } else {
+          const side = i < hero ? -1 : 1, far = Math.abs(i - hero);
+          p.b.style.transform = `translateY(${p.y + side * (1 - t) * (H * 0.45 + far * 54)}px)`; p.b.style.opacity = o; p.b.style.zIndex = 0; p.bg.style.opacity = p.end.style.opacity = p.rs.style.opacity = p.why.style.opacity = 1;
+          if (!p.rest) { name(p, p.S, p.W, 16, p.mid); p.fn.style.transform = ''; }
+        }
+        p.rest = i !== hero;
+      });
+      big.hide.forEach(e => { e.style.visibility = 'hidden'; });
+      big.fade.forEach(e => { e.style.opacity = out; e.style.transform = `translateY(${(h.mid - big.mid) * 0.35 * t}px)`; });
+    }
+    function go(to) {
+      goal = to; if (calm.matches) { t = to; v = 0; return draw(); }
+      if (!frame) { last = 0; frame = requestAnimationFrame(tick); }
+    }
+    function tick(n) {
+      let dt = last ? Math.min(0.034, (n - last) / 1000) : 1 / 60; last = n;
+      for (; dt > 0; dt -= 0.004) { const h = Math.min(dt, 0.004); v += (-210 * (t - goal) - 25 * v) * h; t += v * h; }
+      if (Math.abs(t - goal) < 0.0015 && Math.abs(v) < 0.02) { t = goal; v = 0; frame = 0; return draw(); }
+      if (t < 0) { t = 0; v = Math.max(0, v); }
+      draw(); frame = requestAnimationFrame(tick);
+    }
+    const halt = () => { cancelAnimationFrame(frame); frame = 0; v = 0; };
+    // The first time, the card gives a little by itself.
+    function nudge() {
+      if (calm.matches || held || t || !hints.squeeze) return;
+      if (document.querySelector('dialog.sheet[open], .stamp')) { later = setTimeout(nudge, 600); return; }
+      pick(ui.page); v = 4.6; go(0);
+    }
+    const gap = () => { const [a, b] = [...pts.values()]; return { d: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, y: (a[1] + b[1]) / 2 }; };
+    const near = y => { const r = el.getBoundingClientRect(); return plates.map((p, i) => [Math.abs(r.top + p.y + p.ph / 2 - y), i]).sort((a, b) => a[0] - b[0])[0][1]; };
+    const soft = x => x > 1 ? 1 + (1 - 1 / ((x - 1) * 0.6 + 1)) * 0.25 : Math.max(0, x);   // past the stack it gives a little and holds
+    function down(e) {
+      if (e.button > 0 || e.clientX < 20 && innerWidth < 481 || e.clientX > innerWidth - 20 && innerWidth < 481) return;   // the edges belong to the phone's own back swipe
+      if (e.isPrimary) pts.clear();
+      pts.set(e.pointerId, [e.clientX, e.clientY]); moved = false;
+      if (!ready()) build();
+      if (pts.size === 2) { const g = gap(); held = { pinch: g, t0: t, back: held ? held.back : Math.round(t) }; halt(); moved = true; pick(t < 0.5 ? ui.page : near(g.y)); return; }   // two fingers squeeze it too
+      if (pts.size > 2) return;
+      const mid = frame && t > 0.02 && t < 0.98, on = e.target.closest('.sq');
+      held = { id: e.pointerId, x: e.clientX, y: e.clientY, t0: t, on: false, open: t > 0.5, back: Math.round(t), i: on ? +on.dataset.i : hero, log: [[e.timeStamp, e.clientY]] };
+      if (mid) { halt(); held.on = true; held.dir = held.open ? null : -1; moved = true; }   // caught on its way
+    }
+    // Once the pull is on, it is no longer a scroll. Without this, Chrome swallows the next tap, such as one on Draft.
+    const mine = e => { if (held && (held.on || held.pinch) && e.cancelable) e.preventDefault(); };
+    addEventListener('pointermove', e => {
+      if (!held || !pts.has(e.pointerId)) return; pts.set(e.pointerId, [e.clientX, e.clientY]);
+      if (held.pinch) { if (pts.size < 2) return; const r = gap().d / held.pinch.d; t = clamp(held.t0 < 0.5 ? held.t0 + (1 - r) / 0.5 : held.t0 - (r - 1) / 0.9); return draw(); }
+      if (e.pointerId !== held.id) return;
+      const dx = e.clientX - held.x, dy = e.clientY - held.y;
+      if (!held.on) {
+        if (Math.abs(dy) < 7 || Math.abs(dy) < Math.abs(dx) * 1.2 || !held.open && dy > 0) return;   // a player folds upward
+        held.on = moved = true; held.y = e.clientY; held.dir = held.open ? Math.sign(dy) : -1; halt(); held.t0 = t;
+        try { el.parentElement.setPointerCapture(e.pointerId); } catch (err) { /* the finger is already gone */ }
+        pick(held.open ? held.i : ui.page);
+      }
+      if (held.dir === null) held.dir = Math.sign(dy) || null;
+      held.log.push([e.timeStamp, e.clientY]); while (held.log.length > 2 && e.timeStamp - held.log[0][0] > 90) held.log.shift();
+      const far = held.dir * (e.clientY - held.y) / D; t = soft(held.open ? held.t0 - far : held.t0 + far); draw();
+    });
+    const up = e => {
+      if (!pts.delete(e.pointerId) || !held) return;
+      const h = held, cancel = e.type !== 'pointerup'; if (!h.pinch && e.pointerId !== h.id) return;
+      held = null;
+      if (cancel) { pts.clear(); return h.on || h.pinch ? go(h.back) : undefined; }   // a call comes in: back to where it was
+      if (h.pinch) { pts.clear(); return end(t > 0.45 ? 1 : 0); }
+      // A tap opens him as the finger lifts: right after a pull some browsers swallow the click.
+      if (!h.on) { if (h.open && goal && Math.hypot(e.clientX - h.x, e.clientY - h.y) < 10) { const b = document.elementFromPoint(e.clientX, e.clientY), sq = b && b.closest('.sq'); if (sq && +sq.dataset.i === h.i) { pick(h.i); go(0); } } return; }
+      const a = h.log[0], b = h.log[h.log.length - 1], dt = b[0] - a[0], s = dt > 8 && e.timeStamp - b[0] < 80 ? (b[1] - a[1]) / dt * 1000 / D * (h.dir || -1) * (h.open ? -1 : 1) : 0;
+      v = clamp(s, -9, 9); end(t + v * 0.16 > 0.5 ? 1 : 0);
+    };
+    const end = to => { if (to) heard(); go(to); };
+    // The words have done their job.
+    const heard = () => { hints.squeeze = false; const row = $('#live .dots.new'); if (row) row.classList.remove('new'); };
+    addEventListener('pointerup', up); addEventListener('pointercancel', up);
+    return {
+      begin, heard,
+      // The button beside the dots does the same without a pull.
+      toggle() { if (!ready()) build(); held = null; heard(); if (goal === 0) { pick(ui.page); go(1); } else go(0); },
+      // The screen turned or changed its size.
+      again() { const was = el; if (key) begin(key); if (was) was.remove(); }
+    };
+  })();
   let timer, liveKey = '', flick = 0;
   function renderLive() {
     clearTimeout(timer);
@@ -479,7 +755,7 @@
     const w = d.querySelector('.swipe');
     if (w) {
       show(ui.page);
-      w.addEventListener('scroll', () => { const i = Math.round(w.scrollLeft / w.clientWidth); if (i !== ui.page) sync(i); }, { passive: true });
+      w.addEventListener('scroll', () => { deck.heard(); const i = Math.round(w.scrollLeft / w.clientWidth); if (i !== ui.page) sync(i); }, { passive: true });
       w.addEventListener('keydown', e => { const k = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (k) { e.preventDefault(); show(Math.max(0, ui.page + k), true); } });
     }
     // In a mock draft the other managers pick one at a time while you watch.
@@ -554,42 +830,168 @@
     const log = mode === 'log';
     fresh = performance.now();
     let pos = 'All', q = '';
-    const d = sheet('', `${field()}<div class="mount"></div>`), m = d.querySelector('.mount'), input = d.querySelector('.q');
+    const d = sheet('', `${field()}<div class="mount"></div>`, log && (() => { hints.slide = false; })), m = d.querySelector('.mount'), input = d.querySelector('.q');
     d.classList.add('tall');
     // After a pick, his row goes up to the team that took him and the names below close the gap.
     const rows = () => new Map([...m.querySelectorAll('.row')].slice(0, 14).map(b => [b.dataset.id, b.getBoundingClientRect()]));
     const settle = (was, row) => {
       const box = d.getBoundingClientRect(), at = was.get(row.dataset.id) || row.getBoundingClientRect(), old = row.cloneNode(true), to = d.querySelector('.bar h2').getBoundingClientRect();
-      old.removeAttribute('id'); old.className += ' flown'; old.style.cssText = `left:${at.left - box.left}px;top:${at.top - box.top}px;width:${at.width}px`;
+      old.removeAttribute('id'); old.className += ' flown'; old.style.cssText = `${row.dataset.paint || ''};left:${at.left - box.left}px;top:${at.top - box.top}px;width:${at.width}px`;
       d.append(old);
       const fly = move(old, [{ transform: 'none', opacity: 1 }, { opacity: 1, offset: 0.5 }, { transform: `translateY(${to.top - at.top - 10}px) scale(.8)`, opacity: 0 }], 380, 'cubic-bezier(.4,0,.2,1)', { fill: 'forwards' });
       if (fly) fly.onfinish = () => old.remove(); else old.remove();
       for (const b of [...m.querySelectorAll('.row')].slice(0, 14)) { const a = was.get(b.dataset.id), dy = a ? a.top - b.getBoundingClientRect().top : 66; if (dy) move(b, [{ transform: `translateY(${dy}px)` }, { transform: 'none' }], 380); }
     };
+    const open = () => DA.available().filter(p => (pos === 'All' || p.pos === pos) && match(p, q));
+    // Logged, and ready for the next team.
+    const log1 = (id, row, was) => {
+      DA.pick(id); fresh = performance.now();
+      if (DA.done() || DA.myTurn()) return d.close();
+      input.value = q = ''; pos = 'All'; draw(); d.querySelector('.in').scrollTop = 0; settle(was, row);
+    };
+    const rail = log && letters(d, m, () => q ? [] : open(), (id, row) => { const was = rows(); was.delete(id); log1(id, row, was); });
     const draw = () => {
       const t = mode === 'keep' ? 'Add a Keeper' : log ? `${who()}, Pick ${code(now())}` : 'Draft a Player';
       d.setAttribute('aria-label', t); const h = d.querySelector('.bar h2'); h.innerHTML = `<span>${esc(t)}</span>`; if (log) roll(h.firstChild, 'picker');
-      const list = DA.available().filter(p => (pos === 'All' || p.pos === pos) && match(p, q));
+      const list = open();
       if (log) list.sort((a, b) => a.cost - b.cost);   // most likely picks first
-      m.innerHTML = pills(pos) + `<div class="list">${list.slice(0, 60).map(p => `<button class="row" data-id="${p.id}">${shot(p)}<span><b>${name(p)}</b><small>${brief(p)}</small></span><span class="end sub">${DA.SKILL.includes(p.pos) ? nth(p.rank) : ''}</span></button>`).join('')}${mode === 'keep' ? (list.length ? '' : '<p class="kv sub">No available player matches.</p>') : `<button class="row" data-id="" id="none"><span class="pos">${icon('plus')}</span><span><b>Player Not Listed</b><small>Counts the pick without a name</small></span><span></span></button>`}</div>${log && DA.made().length ? '<button class="plain" id="back">Undo Last Pick</button>' : ''}`;
-      finish();
+      m.innerHTML = pills(pos) + (log ? tip('slide', 'Slide from a letter onto a player, then let go.') : '') + `<div class="list">${list.slice(0, 60).map(p => `<button class="row" data-id="${p.id}">${shot(p)}<span><b>${name(p)}</b><small>${brief(p)}</small></span><span class="end sub">${DA.SKILL.includes(p.pos) ? nth(p.rank) : ''}</span></button>`).join('')}${mode === 'keep' ? (list.length ? '' : '<p class="kv sub">No available player matches.</p>') : `<button class="row" data-id="" id="none"><span class="pos">${icon('plus')}</span><span><b>Player Not Listed</b><small>Counts the pick without a name</small></span><span></span></button>`}</div>${log && DA.made().length ? '<button class="plain" id="back">Undo Last Pick</button>' : ''}`;
+      finish(); if (rail) rail();
     };
     input.oninput = () => { q = input.value; draw(); };
     m.onclick = e => {
       const b = e.target.closest('button'); if (!b) return;
       if (b.id === 'back') { DA.undo(); return DA.myTurn() ? d.close() : draw(); }
+      if (b.matches('.tip *')) return;
       if (b.dataset.act) { pos = b.dataset.act.split(':')[1]; e.stopPropagation(); return draw(); }
       if (early()) return;
       if (mode === 'keep') { d.close(); return done(b.dataset.id); }
-      if (!log) d.close();
-      const was = log && rows();
-      DA.pick(b.dataset.id);
-      if (!log) return;
-      fresh = performance.now();
-      if (DA.done() || DA.myTurn()) return d.close();
-      input.value = q = ''; pos = 'All'; draw(); d.querySelector('.in').scrollTop = 0; settle(was, b);
+      if (log) return log1(b.dataset.id, b, rows());
+      d.close(); DA.pick(b.dataset.id);
     };
     draw();
+  }
+  // The first letters of the last names, down the right edge. Press one and its likeliest players stand beside the finger:
+  // slide onto a name and let go, and he is logged. Let go anywhere else and nothing happens, except that on a letter
+  // the names stay for a tap. The search field and the list do the same for VoiceOver and the keyboard, so this hides from them.
+  function letters(d, m, open, take) {
+    const rail = document.createElement('div'), fan = document.createElement('div'), SMALL = 0.5455;   // letters are drawn at the size they grow to, so they stay sharp
+    rail.className = 'rail'; fan.className = 'fan'; rail.setAttribute('aria-hidden', 'true'); fan.setAttribute('aria-hidden', 'true');
+    d.append(fan, rail);
+    let spots = [], top = 0, len = 1, cur = -1, finger = null, aim = -1, list = [], base = 0, dir = 1, tall = 62, at = -1, want = -1, was = null, frame = 0, grown = 0, goal = 0, wide = 0, warm;
+    const GAP = 6, first = p => { const c = (DA.plain(p.last)[0] || '').toUpperCase(); return /[A-Z]/.test(c) ? c : '#'; };
+    const big = p => p.last + (p.name.startsWith(`${p.first} ${p.last}`) ? p.name.slice(p.first.length + 1 + p.last.length) : '');   // Walker III
+    const card = (p, k) => `<button class="plate" tabindex="-1" data-id="${p.id}" data-paint="${paint(p)}" style="${paint(p)}"><span class="lead">${p.pos}</span><span class="who"><small><span><b>${esc(p.first)}</b>${p.pos === 'DEF' ? '' : ', ' + esc(club(p))}</span>${tag(p)}</small><span class="line">${fit(big(p), 34)}</span></span></button>`;
+    function lay() {
+      if (finger !== null) return;
+      const by = {};
+      open().sort((a, b) => a.cost - b.cost).forEach(p => { const k = first(p); (by[k] = by[k] || []).push(p); });
+      const keys = Object.keys(by).sort((a, b) => (a === '#') - (b === '#') || (a < b ? -1 : 1)), box = d.getBoundingClientRect();
+      if (d.classList.contains('lettered') !== keys.length > 1 && d.classList.toggle('lettered')) trim();   // the rows are narrower now
+      if (keys.length < 2) { spots = []; rail.innerHTML = ''; return; }
+      // On a low screen the letters use the whole height beside the search field too.
+      const low = d.offsetHeight < 590, from = low ? d.querySelector('.find').getBoundingClientRect().top : m.querySelector('.pills').getBoundingClientRect().bottom + 14;
+      d.classList.toggle('low', low); top = Math.round(from + d.querySelector('.in').scrollTop - box.top); len = Math.min(d.offsetHeight - top - 22, keys.length * 44); tall = low ? 56 : 62; wide = box.width;
+      rail.style.top = top + 'px'; rail.style.height = len + 'px';
+      if (keys.join('') !== spots.map(s => s.k).join('')) { rail.innerHTML = '<i class="bead"></i>' + keys.map(k => `<span>${k}</span>`).join(''); spots = keys.map((k, i) => ({ k, el: rail.children[i + 1] })); }
+      spots.forEach((s, i) => { s.y = (i + 0.5) / spots.length * len; s.el.style.top = s.y + 'px'; s.list = by[s.k]; s.ready = null; });
+      wave(); clearTimeout(warm); warm = setTimeout(heat, 420, 0);
+    }
+    // Every name that can fan out is made and measured before a finger asks for it, a few letters at a time.
+    function heat(i) {
+      if (!d.open || i >= spots.length) return;
+      const busy = finger !== null || fan.children.length;
+      if (!busy) {
+        const box = document.createElement('div'), some = spots.slice(i, i + 3); box.className = 'fan'; box.style.visibility = 'hidden'; d.append(box);
+        box.innerHTML = some.map(s => s.list.slice(0, 5).map(card).join('')).join(''); fitAll(); some.forEach(s => { s.ready = [...box.children].splice(0, Math.min(5, s.list.length)); s.ready.forEach(b => b.remove()); }); box.remove(); i += 3;
+      }
+      warm = setTimeout(heat, busy ? 300 : 30, i);
+    }
+    // Letters lean away from the finger, the closest ones furthest, and on a short rail they make room for each other.
+    function wave() {
+      const step = len / spots.length, near = Math.max(58, step * 2.6), more = Math.max(0.35, Math.min(1.1, step / 22)), part = step < 21 ? 0.6 : 0;
+      spots.forEach((s, i) => { const f = at < 0 ? 0 : Math.exp(-(((s.y - at) / near) ** 2)) * grown; s.el.style.transform = `translate(${(-34 * f).toFixed(2)}px,${((s.y - at) * f * part).toFixed(2)}px) scale(${(SMALL * (1 + more * f)).toFixed(3)})`; s.el.style.opacity = step < 12.5 && i % 2 ? Math.max(0, Math.min(1, f * 5 - 2)).toFixed(2) : ''; });   // so low that they would touch: every other letter waits until the finger is near
+      if (rail.firstChild) rail.firstChild.style.transform = `translateY(${at}px)`;
+    }
+    function tick() {
+      frame = 0;
+      if (calm.matches) { grown = goal; at = want; }
+      grown += (goal - grown) * 0.24; if (Math.abs(goal - grown) < 0.004) grown = goal;
+      at += (want - at) * 0.5; if (Math.abs(want - at) < 0.2) at = want;
+      wave();
+      if (grown !== goal || at !== want) run();
+    }
+    const run = () => { if (!frame) frame = requestAnimationFrame(tick); };
+    function fanOut(i) {
+      const s = spots[i], anew = cur < 0; if (!s || i === cur) return;
+      cur = i; spots.forEach((x, k) => x.el.classList.toggle('on', k === i));
+      list = s.list.slice(0, Math.min(5, Math.floor((len + GAP + 8) / (tall + GAP))));
+      // The likeliest player is level with the finger, the others follow toward the middle of the sheet.
+      const mid = top + s.y, span = (list.length - 1) * (tall + GAP); dir = s.y < len * 0.5 ? 1 : -1;
+      base = mid - tall / 2; base = dir > 0 ? Math.max(d.querySelector('.in').offsetTop - 4, Math.min(base, top + len - tall - span)) : Math.max(base, top + span);
+      if (s.ready) s.ready.forEach(b => b.getAnimations().forEach(a => a.cancel()));
+      if (s.ready) fan.replaceChildren(...s.ready.slice(0, list.length)); else { fan.innerHTML = list.map(card).join(''); fitAll(); }
+      [...fan.children].forEach((b, k) => { b.style.height = tall + 'px'; b.style.translate = `0 ${base + dir * k * (tall + GAP)}px`; b.classList.remove('on'); b.inert = false; });
+      [...fan.children].forEach((b, k) => anew ? move(b, [{ transform: 'translateX(54px) scale(.7)', opacity: 0 }, { transform: 'none', opacity: 1 }], 300, SPRING, { delay: k * 22, fill: 'backwards' }) : move(b, [{ transform: 'translateX(14px)', opacity: 0.4 }, { transform: 'none', opacity: 1 }], 160, 'ease-out'));
+    }
+    function shut(ms = 170) {
+      cur = aim = -1; finger = null; goal = 0; run(); d.classList.remove('fanned'); fan.classList.remove('aim', 'set');
+      spots.forEach(x => x.el.classList.remove('on'));
+      [...fan.children].forEach(b => { const a = move(b, [{ opacity: getComputedStyle(b).opacity }, { opacity: 0 }], ms, 'ease-out', { fill: 'forwards' }); b.inert = true; if (a) a.onfinish = () => b.remove(); else b.remove(); });
+    }
+    const point = k => { if (k === aim) return; aim = k; fan.classList.toggle('aim', k >= 0); [...fan.children].forEach((b, i) => b.classList.toggle('on', i === k)); };
+    function follow(e) {
+      const box = d.getBoundingClientRect(), y = e.clientY - box.top, x = box.right - e.clientX;
+      // A finger on its way to a player keeps its letter, also when it leaves at an angle.
+      if (!was) was = { x, y, l: 0, u: 0 };
+      was.l = was.l * 0.5 + (x - was.x) * 0.5; was.u = was.u * 0.5 + Math.abs(y - was.y) * 0.5; was.x = x; was.y = y;
+      if (x < (aim >= 0 ? 48 : 62)) {   // on the letters
+        point(-1);
+        if (cur >= 0 && was.l > 0.2 && was.l > was.u * 0.3) return;
+        want = Math.max(2, Math.min(len - 2, y - top)); if (at < 0 || !grown) at = want;
+        fanOut(Math.max(0, Math.min(spots.length - 1, Math.floor(want / len * spots.length)))); run();
+      } else {   // on a player, or beside them all
+        const k = Math.round((y - base - tall / 2) / (dir * (tall + GAP)));
+        point(x <= box.width && k >= 0 && k < list.length && Math.abs(y - base - tall / 2 - dir * k * (tall + GAP)) < tall / 2 + 10 ? k : -1);
+      }
+    }
+    rail.addEventListener('pointerdown', e => {
+      if (!e.isPrimary || e.button > 0 || !spots.length || d.classList.contains('going')) return;
+      e.preventDefault(); if (document.activeElement && document.activeElement.matches('.q')) document.activeElement.blur();
+      spots.forEach(s => s.el.getAnimations().forEach(a => a.cancel()));
+      cur = aim = -1; fan.innerHTML = ''; fan.classList.remove('set', 'aim');
+      finger = e.pointerId; was = null; goal = 1; grown = Math.max(grown, 0.01); d.classList.add('fanned');
+      try { rail.setPointerCapture(e.pointerId); } catch (err) { /* the finger is already gone */ }
+      follow(e);
+    });
+    rail.addEventListener('pointermove', e => { if (e.pointerId === finger) follow(e); });
+    rail.addEventListener('pointerup', e => {
+      if (e.pointerId !== finger) return;
+      if (aim >= 0) return choose(fan.children[aim]);
+      const box = d.getBoundingClientRect();
+      if (box.right - e.clientX >= 62) return shut();
+      finger = null; fan.classList.add('set');   // let go on a letter: the players stay, and a tap takes one
+    });
+    rail.addEventListener('pointercancel', e => { if (e.pointerId === finger) shut(); });
+    function choose(b) {
+      const id = b.dataset.id;
+      finger = null; if (hints.slide) hints.slide = false;
+      take(id, b); b.remove(); shut(90);
+    }
+    fan.addEventListener('click', e => { const b = e.target.closest('.plate'); if (b && !b.inert && fan.classList.contains('set')) { e.stopPropagation(); choose(b); } });
+    // A second finger takes it all back. A touch beside the names that stayed open closes them, and does nothing else.
+    // Its click would reach the row behind the names, which can be tapped again by then, so that click is taken away. The close button still works.
+    let spent = false;
+    d.addEventListener('pointerdown', e => {
+      spent = false;
+      if (finger !== null && e.pointerId !== finger) { spent = true; e.stopPropagation(); return shut(); }
+      if (fan.classList.contains('set') && !e.target.closest('.fan, .rail')) { spent = !e.target.closest('button'); shut(); }
+    }, true);
+    for (const k of ['mousedown', 'click']) d.addEventListener(k, e => { if (spent && e.detail) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+    addEventListener('resize', function again() { if (!d.isConnected) return removeEventListener('resize', again); if (finger !== null || fan.children.length) shut(0); requestAnimationFrame(lay); });
+    // The first time, a wave runs down the letters.
+    if (hint('slide')) setTimeout(() => { if (finger === null && d.open) spots.forEach((s, i) => move(s.el, [{}, { transform: `translate(-26px,0) scale(${SMALL * 1.7})`, color: 'var(--flag)' }, {}], 620, 'ease-in-out', { delay: i * 34 })); }, 620);
+    return lay;
   }
   function teamSheet(t) {
     const s = DA.stats(t), me = t === DA.slot;
@@ -771,7 +1173,7 @@
   }
   function render() {
     drawn++;
-    if (ui.live && DA.draft && $('#live').open) { renderLive(); return finish(); }   // the tabs behind it can wait
+    if (ui.live && DA.draft && $('#live').open) { renderLive(); finish(); return settled(); }   // the tabs behind it can wait
     document.body.classList.toggle('intro', !shown++);   // the opening plays once
     if (!moveDrop) shell();
     const main = $('main'), from = TABS.findIndex(t => t[0] === main.dataset.tab), same = main.dataset.tab === ui.tab, y = same ? main.scrollTop : 0;
@@ -783,8 +1185,10 @@
     floating();
     tint(document.documentElement, ui.face);
     renderLive();
-    finish();
+    finish(); look.begin(); settled();
   }
+  // Live is drawn and its names are fitted.
+  const settled = () => { const on = ui.live && !!DA.draft; if (on) snug(); deck.begin(on ? liveKey : ''); };
   let turn = false, picks = 0;
   function update() {
     const up = active() && DA.myTurn(), n = DA.made().length, was = picks;
@@ -801,7 +1205,7 @@
     gaps: () => { ui.tab = 'players'; ui.list = 'gaps'; ui.pos = 'All'; render(); }, only: v => { ui.live = false; ui.tab = 'players'; ui.list = 'ranks'; ui.pos = v; render(); },
     slot: v => DA.change({ slot: (DA.slot - 1 + +v + DA.teams) % DA.teams + 1 }), page: v => show(+v, true),
     player: playerSheet, team: v => teamSheet(+v), draft: v => { if (!early()) DA.pick(v); }, any: () => picker('any'), log: () => picker('log'), skip: () => DA.skip(), undo: () => DA.undo(),
-    live: () => { ui.live = true; render(); }, shut: () => { ui.live = false; render(); }, new: startSheet, end: endSheet, rules: rulesSheet, sources: sourceSheet, report: v => reportSheet(v), past: pastSheet
+    told, compare: () => deck.toggle(), heard: () => deck.heard(), live: () => { ui.live = true; render(); }, shut: () => { ui.live = false; render(); }, new: startSheet, end: endSheet, rules: rulesSheet, sources: sourceSheet, report: v => reportSheet(v), past: pastSheet
   };
   // While you type, only what comes after the search field is drawn again. A new field would cut off the word the keyboard is still building.
   document.addEventListener('input', e => {
@@ -822,7 +1226,7 @@
   pull($('#live'), '.head', $('#live'), v => { flick = v; ui.live = false; render(); });
 
   let resized;
-  addEventListener('resize', () => { clearTimeout(resized); resized = setTimeout(() => { document.querySelectorAll('.intro, .enter').forEach(e => e.classList.remove('intro', 'enter')); document.querySelectorAll('.fit[data-ok]').forEach(e => e.removeAttribute('data-ok')); fitAll(); }, 120); });
+  addEventListener('resize', () => { clearTimeout(resized); resized = setTimeout(() => { document.querySelectorAll('.intro, .enter').forEach(e => e.classList.remove('intro', 'enter')); document.querySelectorAll('.fit[data-ok]').forEach(e => e.removeAttribute('data-ok')); fitAll(); snug(); deck.again(); }, 120); });
 
   // Names are measured, so wait for the typeface, but never for long.
   const type = Promise.race([Promise.all(['700 40px Anybody', '500 16px "Mona Sans"'].map(f => document.fonts.load(f))), new Promise(r => setTimeout(r, 1500))]).catch(() => {});
