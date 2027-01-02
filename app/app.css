@@ -30,7 +30,7 @@
   --sh-edge:inset 0 1px 1px rgb(var(--chalk-rgb)/.55),inset 0 0 0 .5px rgb(var(--chalk-rgb)/.18);--sh-float:0 8px 26px var(--shade),0 1px 4px var(--shade);--sh-gold:0 6px 22px color-mix(in srgb,var(--flag) 26%,transparent),0 2px 6px var(--shade)}
 /* Fades ease in and out over many small steps, so no line shows where they end. --k is the color, --h is how far it
    reaches. --fade goes from the color to nothing, --veil from nothing to solid, for masks. */
-.field,.field::before,.dock::before,#app::after,.plate,.club,.spot .bust,.stamp,dialog.sheet,.glass.lit::before,.go.lit{--h:100%;--fade:var(--k),color-mix(in srgb,var(--k) 97%,transparent) calc(var(--h)*.1),color-mix(in srgb,var(--k) 90%,transparent) calc(var(--h)*.2),color-mix(in srgb,var(--k) 78%,transparent) calc(var(--h)*.3),color-mix(in srgb,var(--k) 65%,transparent) calc(var(--h)*.4),color-mix(in srgb,var(--k) 50%,transparent) calc(var(--h)*.5),color-mix(in srgb,var(--k) 35%,transparent) calc(var(--h)*.6),color-mix(in srgb,var(--k) 22%,transparent) calc(var(--h)*.7),color-mix(in srgb,var(--k) 10%,transparent) calc(var(--h)*.8),color-mix(in srgb,var(--k) 3%,transparent) calc(var(--h)*.9),transparent var(--h)}
+.field,.field::before,.dock::before,#app::after,.plate,.sq .bg,.club,.spot .bust,.stamp,dialog.sheet,.glass.lit::before,.go.lit{--h:100%;--fade:var(--k),color-mix(in srgb,var(--k) 97%,transparent) calc(var(--h)*.1),color-mix(in srgb,var(--k) 90%,transparent) calc(var(--h)*.2),color-mix(in srgb,var(--k) 78%,transparent) calc(var(--h)*.3),color-mix(in srgb,var(--k) 65%,transparent) calc(var(--h)*.4),color-mix(in srgb,var(--k) 50%,transparent) calc(var(--h)*.5),color-mix(in srgb,var(--k) 35%,transparent) calc(var(--h)*.6),color-mix(in srgb,var(--k) 22%,transparent) calc(var(--h)*.7),color-mix(in srgb,var(--k) 10%,transparent) calc(var(--h)*.8),color-mix(in srgb,var(--k) 3%,transparent) calc(var(--h)*.9),transparent var(--h)}
 .cut,.in,.dock::before,#app::after{--veil:transparent,rgb(0 0 0/.03) calc(var(--v)*.1),rgb(0 0 0/.1) calc(var(--v)*.2),rgb(0 0 0/.22) calc(var(--v)*.3),rgb(0 0 0/.35) calc(var(--v)*.4),rgb(0 0 0/.5) calc(var(--v)*.5),rgb(0 0 0/.65) calc(var(--v)*.6),rgb(0 0 0/.78) calc(var(--v)*.7),rgb(0 0 0/.9) calc(var(--v)*.8),rgb(0 0 0/.97) calc(var(--v)*.9),#000 var(--v)}
 @supports(transition-timing-function:linear(0,1)){:root{--spring:linear(0,0.056,0.187,0.35,0.517,0.668,0.795,0.893,0.964,1.011,1.039,1.052,1.054,1.05,1.043,1.034,1.025,1.017,1.01,1.005,1.001,0.999,0.998,0.997,0.997,0.997,0.998,0.998,1)}}
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
@@ -383,6 +383,39 @@ svg.rings{display:block}
 .next .list{margin-bottom:10px}
 .fin .feed{text-align:left}
 .pad{padding:12px var(--edge) 10px}
+/* Pull a player up and the suggestions fold into one stack of plates: see deck in app.js. */
+.act{position:relative}
+.swipe{user-select:none;-webkit-user-select:none}
+.swipe:not(.over) .one{overflow-y:hidden;touch-action:pan-x}
+.deck{position:absolute;left:0;right:0;z-index:1;overflow:hidden;visibility:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+.deck.on{visibility:visible}
+.sq{position:absolute;left:var(--edge);right:var(--edge);top:0;will-change:transform,opacity}
+.sq .bg{position:absolute;inset:0;border-radius:calc(var(--r-lg) - 6px);--k:var(--c2);--h:62%;background:linear-gradient(270deg,var(--fade)),var(--c1);box-shadow:inset 0 0 0 1px var(--rim)}
+.sq.on .bg{box-shadow:inset 0 0 0 2px var(--chalk)}
+.sq:active .bg{opacity:.75}
+.sq small{position:absolute;left:var(--pad);display:flex;font-size:var(--fs-sm);line-height:18px;height:18px;white-space:nowrap;color:var(--dim)}
+.sq .fn{flex:none;display:flex;transform-origin:0 50%;color:var(--chalk)}
+.sq .rs{overflow:hidden;text-overflow:ellipsis;white-space:pre}
+.deck .fit{animation:none!important}
+.sq .fit{position:absolute;left:0;top:0;margin:0;line-height:1;transform-origin:0 50%;contain:layout style;will-change:transform}
+.sq .end{position:absolute;right:var(--pad);top:50%;margin-top:calc(var(--rs,48px)/-2)}
+.sq .end svg{display:block;width:var(--rs,48px);height:var(--rs,48px);border-radius:var(--r-pill);background:var(--glass2)}
+.dots{position:relative}
+.dots button:not(.all,.say){opacity:var(--dots,1)}
+.cap,.dots .say{position:absolute;inset:0;margin:0;display:grid;place-items:center;font-size:var(--fs-sm);line-height:1}
+.cap{color:var(--dim);opacity:var(--late,0);pointer-events:none}
+.dots .say{width:100%;height:100%;font-weight:600;color:var(--flag);opacity:0;visibility:hidden;transition:opacity .35s,visibility .35s}
+.dots.new .say{opacity:1;visibility:visible}
+.dots.new button:not(.all,.say),.dots.stacked button:not(.all){opacity:0;visibility:hidden}
+.dots .all{position:absolute;right:calc(var(--edge) - 12px);top:-6px;width:44px;height:44px;display:grid;place-items:center}
+.dots .all svg{opacity:.75;transition:opacity .3s}
+.dots .all[aria-pressed=true] svg{opacity:1;color:var(--flag)}
+.dots .all[hidden]{display:none}
+.ctl .main{width:88px}
+.ctl b{font-weight:600;white-space:nowrap;max-width:164px;overflow:hidden;text-overflow:ellipsis}
+/* Cards that don't fit take from the photo first: see snug() in app.js. */
+#live .snug .cut{height:var(--cut)}
+#live .bare .cut{display:none}
 /* A warning takes room, so the photo gives some and nothing below it is cut off. */
 @media(max-height:900px){.banner~.swipe .cut{height:15.5svh}}
 @media(max-height:840px){.banner~.swipe .cut{height:8.5svh}}
@@ -392,7 +425,8 @@ svg.rings{display:block}
   .facts{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:12px;border-top:1px solid var(--line);padding-top:10px}
   .facts .big{display:block;grid-column:auto;border:0;padding:0}.facts .big b{display:block;font-size:var(--fs-2xl);margin-bottom:4px}.facts .big span{display:block;font-size:var(--fs-sm);line-height:1.2}}
 @media(max-height:660px){.banner~.swipe .cut{display:none}}
-@media(max-height:600px){.one .cut{height:50px}.one .first{font-size:var(--fs-xl)}.facts .big b{margin-bottom:1px}.facts .big span{font-size:var(--fs-xs);line-height:1.15}}
+@media(max-height:600px){.one .cut{height:50px}.one .first{font-size:var(--fs-xl)}.facts .big b{margin-bottom:1px}.facts .big span{font-size:var(--fs-xs);line-height:1.15}
+  .banner{margin-top:4px;padding-block:6px}.ctl{padding-block:2px 8px}.ctl span{width:54px;height:54px;margin:9px 0}.ctl .main span{width:72px;height:72px}.ctl .main svg{width:36px;height:36px}}
 
 /* ---------- sheets ---------- */
 dialog.sheet{--sheet:color-mix(in oklab,var(--night) 80%,transparent);margin:auto auto 8px;width:calc(100% - 16px);max-width:464px;max-height:calc(92svh - 8px);border:0;padding:0;border-radius:var(--r-xl);--k:rgb(var(--chalk-rgb)/.1);--h:36%;background:linear-gradient(200deg,var(--fade)),var(--sheet);color:var(--chalk);overflow:hidden;animation:rise .5s var(--spring);

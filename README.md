@@ -54,7 +54,7 @@ The icon appears on your home screen as **DraftAssist**. Open it from there and 
 | Screen | What it is for |
 |---|---|
 | **Summary** | Your draft, your first rounds, price gaps, and your rings during a draft |
-| **Live** | Opens over everything when it is your turn. One player fills the screen, swipe for the next |
+| **Live** | Opens over everything when it is your turn. One player fills the screen, swipe for the next or pull up to compare them all |
 | **Rounds** | A plan for every round, with the odds that each player reaches you |
 | **Players** | Rankings for your league, price gaps, and your targets and avoids |
 | **NFL** | Every NFL team with its QB1, WR1, WR2, TE, RB1, RB2, K and DEF, strongest team first. Players turn gray once they are drafted |
@@ -66,6 +66,7 @@ Start a **Mock Draft** and the app plays the other managers. Start a **Real Draf
 Some things go faster with one slide of a finger. Each one shows itself the first time, and every one of them can also be done with plain taps:
 
 - **Log a pick by its first letter.** While you log another team's pick, press a letter at the right edge, slide onto the player and let go. The letters are those of the last names still on the board, and the likeliest players of each letter come up first. Let go beside the names and nothing is logged.
+- **Compare before you draft.** On your turn, pull the player in Live up, or tap the list button, and all the suggestions fold into one stack with their odds. Tap one or pull him down to open him. The **Draft** button names the player it will take.
 
 ## How it looks
 
@@ -73,7 +74,7 @@ The app wears the colors of the player you are looking at, and sets his name as 
 
 The controls that float over the page are liquid glass: the tab bar, the draft bar, the top buttons and the Live controls. Hold the tab bar and slide to move between tabs. It shrinks as you scroll down and grows back as you scroll up. Chrome also bends what passes behind the edges, while iPhones show the blur and light without the bending. The glass turns solid if your device is set to reduce transparency or raise contrast.
 
-Sheets and Live slide back down when you close them, or pull them down by their top edge. In `app/app.js`, `leave()` and `pull()` do that, and every movement made by a script goes through `move()`, so Reduce Motion stops all of them.
+Sheets and Live slide back down when you close them, or pull them down by their top edge. In `app/app.js`, `leave()` and `pull()` do that, and every movement made by a script goes through `move()`, so Reduce Motion stops all of them. The stack in Live follows the finger by itself: see `deck`.
 
 The typefaces are [Anybody](https://github.com/Etcetera-Type-Co/Anybody) and [Mona Sans](https://github.com/github/mona-sans), both under the SIL Open Font License, which is included in `app/fonts`.
 
@@ -128,5 +129,5 @@ python3 scripts/build_data.py
 - `icons/` holds the home screen icons, and `docs/` holds the icon in this README.
 - `og.png` is the picture people see when you share the link. It is made from `docs/share.html`, which explains how to redo it.
 - `tests/polish.test.js` fails if a stray color, tiny text, a harsh fade or a missing link preview slips in.
-- `tests/hands.test.js` tries every gesture by finger in a real browser. It needs [Playwright](https://playwright.dev) and skips itself without it.
+- `tests/slide.test.js` and `tests/squeeze.test.js` try the gestures by finger in a real browser. They need [Playwright](https://playwright.dev) and skip themselves without it.
 - `mockups/` holds the three early layouts this app grew out of.

@@ -1,40 +1,11 @@
-// The gestures, tried by finger in a real browser. They need Playwright, which the publishing workflow does not have, so there they are skipped.
-const test = require('node:test'), assert = require('node:assert'), http = require('http'), fs = require('fs'), path = require('path');
-let chromium;
-try { ({ chromium } = require('playwright')); } catch (err) { /* see skip */ }
-const skip = chromium ? false : 'Playwright is not installed here';
-const ROOT = path.join(__dirname, '..'), TYPE = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.woff2': 'font/woff2', '.webmanifest': 'application/json' };
-let server, browser, url;
-test.before(async () => {
-  if (skip) return;
-  server = http.createServer((q, r) => { const f = path.join(ROOT, q.url === '/' ? 'index.html' : decodeURIComponent(q.url.split('?')[0])); fs.readFile(f, (e, b) => { r.writeHead(e ? 404 : 200, { 'content-type': TYPE[path.extname(f)] || 'application/octet-stream' }); r.end(b); }); });
-  await new Promise(r => server.listen(0, '127.0.0.1', r)); url = `http://127.0.0.1:${server.address().port}/`;
-  browser = await chromium.launch();
-});
-test.after(async () => { if (browser) await browser.close(); if (server) server.close(); });
+// Slide from a letter onto a name to log a pick.
+const { test, assert, skip, phone, now } = require('./phone.js');
 
-// A phone with the app open. store: what an earlier visit left behind. quiet: the one-time tips have been seen.
-async function phone(t, { w = 390, h = 844, still = true, quiet = true, store = {} } = {}) {
-  const c = await browser.newContext({ viewport: { width: w, height: h }, hasTouch: true, isMobile: true, reducedMotion: still ? 'reduce' : 'no-preference' }); t.after(() => c.close());
-  await c.route(u => !u.href.startsWith(url), r => r.abort());   // no photos, nothing from outside
-  const p = await c.newPage(), cdp = await c.newCDPSession(p), errs = []; p.setDefaultTimeout(5000);
-  p.on('pageerror', e => errs.push(e.message)); t.after(() => assert.deepEqual(errs, []));
-  await p.addInitScript(s => { for (const k in s) if (localStorage.getItem(k) === null) localStorage.setItem(k, s[k]); }, { ...(quiet && { 'draftassist-told': 'slide squeeze look' }), ...store });
-  await p.goto(url); await p.waitForSelector('main[data-tab]');
-  const send = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
-  let at = [0, 0];
-  p.finger = {
-    send, down: async (x, y) => { at = [x, y]; await send('touchStart', [at]); }, up: () => send('touchEnd', []), cancel: () => send('touchCancel', []),
-    to: async (x, y, steps = 8) => { const [a, b] = at; for (let i = 1; i <= steps; i++) { at = [a + (x - a) * i / steps, b + (y - b) * i / steps]; await send('touchMove', [at]); await p.waitForTimeout(8); } await p.waitForTimeout(24); }
-  };
-  return p;
-}
 // A real draft, picked up to the given pick, then the sheet that logs the next one.
 const logging = async (p, upto = 30, slot = 6) => { await p.evaluate(([n, slot]) => { DA.seed(3); DA.start('real', slot); while (DA.current() < n || DA.myTurn()) DA.myTurn() ? DA.pick(DA.advise(1)[0].p.id) : DA.auto(); }, [upto, slot]); await p.waitForTimeout(100); await p.evaluate(() => { const s = document.querySelector('#shut'); if (s) s.click(); document.querySelector('#log').click(); }); await p.waitForTimeout(200); };
 const letter = (p, k) => p.evaluate(k => { const r = document.querySelector('.rail'), s = [...r.querySelectorAll('span')].find(s => s.textContent === k), b = r.getBoundingClientRect(); return [b.right - 10, b.top + parseFloat(s.style.top)]; }, k);
 const plate = (p, i) => p.evaluate(i => { const b = document.querySelectorAll('.fan .plate')[i].getBoundingClientRect(); return [b.left + b.width * 0.7, b.top + b.height / 2]; }, i);
 const fan = p => p.evaluate(() => [...document.querySelectorAll('.fan .plate')].map(b => b.dataset.id));
-const now = p => p.evaluate(() => DA.current());
 // The likeliest players by the letter of the last name, as the app should offer them.
 const byLetter = (p, pos = 'All') => p.evaluate(pos => { const by = {}; DA.available().filter(p => pos === 'All' || p.pos === pos).sort((a, b) => a.cost - b.cost).forEach(p => { const c = DA.plain(p.last)[0].toUpperCase(), k = /[A-Z]/.test(c) ? c : '#'; (by[k] = by[k] || []).push(p.id); }); return by; }, pos);
 const spoken = p => p.evaluate(() => [...document.querySelectorAll('.rail span')].map(s => s.textContent));

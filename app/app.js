@@ -450,9 +450,9 @@
         ${DA.SKILL.includes(a.p.pos) ? `<p class="big"><b>${a.p.rank}</b><span>${a.p.gap >= 4 ? `Overall rank, ${a.p.gap} spots cheaper on your site` : 'Overall rank'}</span></p>` : ''}
         ${a.next ? `<p class="big"><b>${a.lasts < 0.25 ? `${DA.pct(1 - a.lasts)}</b><span>Likely gone by` : `${DA.pct(a.lasts)}</b><span>Chance of lasting to`} pick ${a.next}</span></p>` : ''}</div>
         <p class="wait">${a.wait ? 'If you wait, expect ' + stop(esc(a.wait.name)) : a.next ? '' : 'This is your last pick.'}</p></section>`).join('')}</div>
-      <div class="dots">${tips.map((a, i) => `<button data-act="page:${i}" id="dot${i}" aria-label="Suggestion ${i + 1}: ${esc(a.p.name)}" ${i === ui.page ? 'aria-current="true"' : ''}><i></i></button>`).join('')}</div>
+      <div class="dots${tips.length > 1 && hint('squeeze') ? ' new' : ''}">${tips.map((a, i) => `<button data-act="page:${i}" id="dot${i}" aria-label="Suggestion ${i + 1}: ${esc(a.p.name)}" ${i === ui.page ? 'aria-current="true"' : ''}><i></i></button>`).join('')}${tips.length > 1 ? `<p class="cap" aria-hidden="true">${tips[0].next ? `Chance of lasting to pick ${tips[0].next}` : 'Your last pick'}</p>${hint('squeeze') ? '<button class="say" data-act="heard">Pull up to compare them all</button>' : ''}<button class="all" id="lall" data-act="compare" aria-pressed="false" aria-label="Compare all ${tips.length}">${icon('players')}</button>` : ''}</div>
       <div class="ctl"><button id="lundo" data-act="undo" ${DA.made().length ? '' : 'disabled'}><span class="glass">${icon('undo')}</span>Undo</button>
-      <button class="main" id="ldraft" data-act="draft:${p.id}" aria-label="Draft ${esc(p.name)}"><span class="glass gold">${icon('check')}</span>Draft</button>
+      <button class="main" id="ldraft" data-act="draft:${p.id}" aria-label="Draft ${esc(p.name)}"><span class="glass gold">${icon('check')}</span><b>Draft</b></button>
       <button id="lany" data-act="any"><span class="glass">${icon('find')}</span>Other</button></div>`;
   }
   function liveHold() {
@@ -480,6 +480,179 @@
     const b = $('#ldraft'); b.dataset.act = 'draft:' + a.p.id; b.setAttribute('aria-label', 'Draft ' + a.p.name);
     document.querySelectorAll('#live .dots button').forEach((d, k) => k === i ? d.setAttribute('aria-current', 'true') : d.removeAttribute('aria-current'));
   }
+  // The cards of Live have no room to scroll, so that a finger can pull them. What doesn't fit takes from the photo first, then from the name.
+  function snug() {
+    const w = $('#live .swipe'); if (!w) return;
+    const cards = [...w.children], over = () => Math.max(...cards.map(c => c.scrollHeight - c.clientHeight)), names = [...w.querySelectorAll('.fit')];
+    w.classList.remove('snug', 'bare', 'over');
+    names.filter(n => n.dataset.full).forEach(n => { [n.dataset.s, n.dataset.x] = n.dataset.full.split(','); delete n.dataset.full; n.removeAttribute('data-ok'); }); fitAll();
+    let o = over();
+    const cut = w.querySelector('.cut');
+    if (o > 0 && cut) { const h = cut.offsetHeight - o; w.style.setProperty('--cut', h + 'px'); w.classList.add(h < 44 ? 'bare' : 'snug'); o = over(); }
+    for (let i = 0; o > 0 && i < 3; i++, o = over()) {
+      const tall = Math.max(...names.map(n => parseFloat(n.style.fontSize)));
+      names.forEach(n => { n.dataset.full = n.dataset.full || `${n.dataset.s},${n.dataset.x}`; n.dataset.x = Math.max(44, tall - o - 1); n.dataset.s = Math.min(n.dataset.s, n.dataset.x); n.removeAttribute('data-ok'); }); fitAll();
+    }
+    w.classList.toggle('over', o > 0);   // a phone on its side: the cards scroll as they always did
+  }
+  // Squeeze to compare. Pull the player up and all the suggestions fold into one stack, his big name into his own plate.
+  // t runs from 0, one player, to 1, the stack. It follows the finger, can be caught on its way, and a spring does the rest.
+  const deck = (() => {
+    const STEPS = [50, 62.5, 75, 87.5, 100, 112.5, 125, 137.5, 150], pts = new Map(), GAP = 6;
+    const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x)), blend = (a, b, k) => a + (b - a) * k, put = (e, k, v) => { if (e[k] !== v) e[k] = v; };
+    let el, swipe, cards, tips = [], plates = [], hero = 0, t = 0, v = 0, goal = 0, frame = 0, last = 0, H = 0, D = 220, big = null, held = null, moved = false, later, key = '';
+    const ready = () => !!el && el.isConnected && el.previousElementSibling === swipe;
+    // How wide each name is at a few letter widths, so every size in between is looked up and never measured.
+    function measure(names) {
+      const box = document.createElement('div'); box.style.cssText = 'position:absolute;visibility:hidden;left:0;top:0;width:0;height:0;overflow:hidden';
+      box.innerHTML = names.map(n => STEPS.map(s => `<b class="fit" data-ok style="position:absolute;font-size:100px;font-stretch:${s}%">${esc(n)}</b>`).join('')).join('');
+      el.append(box); const w = [...box.children].map(b => b.getBoundingClientRect().width / 100); box.remove();
+      return names.map((n, i) => w.slice(i * STEPS.length, (i + 1) * STEPS.length));
+    }
+    const stretch = (w, want) => { if (want <= w[0]) return 50; for (let i = 1; i < w.length; i++) if (want <= w[i]) return blend(STEPS[i - 1], STEPS[i], (want - w[i - 1]) / (w[i] - w[i - 1])); return 150; };
+    // Live was drawn: start over, or stay a stack if it still shows the same pick. Building waits until Live has arrived.
+    function begin(k) {
+      const stacked = k && k === key && goal === 1;
+      clearTimeout(later); still(); cancelAnimationFrame(frame); pts.clear(); key = k; el = cards = held = null; frame = t = v = goal = 0;
+      const w = $('#live .swipe'), all = $('#lall'); if (!k || !all) return;
+      w.inert = false; all.setAttribute('aria-pressed', false); all.parentElement.classList.remove('stacked'); all.parentElement.style = ''; $('#ldraft b').textContent = 'Draft';
+      all.hidden = w.classList.contains('over') || w.clientHeight < w.children.length * 48 + 10;   // too low for a stack: the cards stay as they are
+      if (all.hidden) return heard();
+      w.addEventListener('pointerdown', down); w.addEventListener('touchmove', mine, { passive: false });
+      if (stacked) { build(); t = goal = 1; return draw(); }
+      later = setTimeout(() => { if (!ready()) build(); if (hint('squeeze')) nudge(); }, calm.matches ? 50 : 1000);
+    }
+    function build() {
+      clearTimeout(later); swipe = $('#live .swipe'); tips = DA.advise(5); cards = [...swipe.children]; hero = ui.page;
+      el = document.createElement('div'); el.className = 'deck'; el.setAttribute('role', 'group'); el.setAttribute('aria-label', 'Compare the suggested players');
+      el.innerHTML = tips.map((a, i) => `<button class="sq" data-i="${i}" tabindex="-1" style="${paint(a.p)}" aria-label="${esc(a.p.name)}, ${brief(a.p)}${a.next ? `, ${DA.pct(a.lasts)} chance of lasting to pick ${a.next}` : ''}. Open"><i class="bg"></i><small class="top1"><span class="fn">${esc(a.p.first)}${tag(a.p)}</span><span class="rs">${DA.marks[a.p.id] ? '  ' : ', '}${a.p.pos}${a.p.posRank}${DA.SKILL.includes(a.p.pos) ? `, ${nth(a.p.rank)} overall` : ''}</span></small><b class="fit" data-ok>${esc(a.p.last)}</b><small class="why">${a.fills}</small><span class="end">${a.next ? mini(a.lasts) : ''}</span></button>`).join('');
+      swipe.after(el);
+      plates = [...el.children].map(b => ({ b, bg: b.children[0], top: b.children[1], fn: b.querySelector('.fn'), rs: b.querySelector('.rs'), nm: b.children[2], why: b.children[3], end: b.children[4] }));
+      measure(tips.map(a => a.p.last)).forEach((w, i) => { plates[i].w = w; });
+      lay(); el.addEventListener('pointerdown', down);
+      el.addEventListener('click', e => { const b = e.target.closest('.sq'); if (!b || moved && e.detail || t < 0.6 || !goal) return; pick(+b.dataset.i); go(0); if (!e.detail) $('#lall').focus(); });
+    }
+    function lay() {
+      H = swipe.offsetHeight; D = clamp(H * 0.42, 130, 240); el.style.top = swipe.offsetTop + 'px'; el.style.height = H + 'px';
+      const n = plates.length, ph = Math.min(104, Math.floor((H - 16 - GAP * (n - 1)) / n)), top = Math.max(8, (H - n * ph - (n - 1) * GAP) / 2), three = ph >= 86, ring = Math.min(48, ph - 8), W = plates[0].b.offsetWidth - 32 - (tips[0].next ? ring + 14 : 0);
+      plates.forEach((p, i) => {
+        p.y = top + i * (ph + GAP); p.b.style.height = ph + 'px'; p.b.style.setProperty('--rs', ring + 'px'); p.ph = ph; p.top.style.width = p.why.style.width = W + 'px';
+        const wide = p.w[p.w.length - 1], S = Math.min(ph * (three ? 0.46 : 0.56), ph - 25, Math.max(ph * (three ? 0.4 : 0.5), W / wide)), small = Math.min(S, W / p.w[0]), y0 = (ph - small - 21 - (three ? 20 : 0)) / 2;
+        p.S = small; p.W = Math.min(W, small * wide); p.mid = y0 + 21 + small / 2; p.ty = y0;
+        p.top.style.top = y0 + 'px'; p.why.style.top = y0 + 23 + small + 'px'; p.why.style.display = three ? '' : 'none';
+        name(p, p.S, p.W, 16, p.mid);
+      });
+      grab();
+    }
+    const name = (p, S, W, x, mid) => { p.nm.style.fontSize = S.toFixed(2) + 'px'; p.nm.style.fontStretch = stretch(p.w, W / S).toFixed(2) + '%'; p.nm.style.transform = `translate(${x.toFixed(2)}px,${(mid - S / 2).toFixed(2)}px)`; };
+    // Where the big name and the first name stand on the card, seen from their place in the stack.
+    function grab() {
+      const c = cards[hero], p = plates[hero], nm = c.querySelector('.fit'), fn = c.querySelector('.first');
+      nm.getAnimations().forEach(a => a.finish());
+      const box = el.getBoundingClientRect(), a = nm.getBoundingClientRect(), f = fn.getBoundingClientRect(), left = c.getBoundingClientRect().left + p.b.offsetLeft;
+      big = { S: parseFloat(nm.style.fontSize), W: a.width, x: a.left - left, mid: a.top - box.top + a.height / 2 - p.y, fx: f.left - left - 16, fy: f.top - box.top + f.height / 2 - p.y - (p.ty + 9), k: parseFloat(getComputedStyle(fn).fontSize) / parseFloat(getComputedStyle(p.fn).fontSize), hide: [nm, fn], fade: [...c.querySelectorAll('.cut,.role,.facts,.wait')] };
+    }
+    // The player who folds away or opens.
+    function pick(i) {
+      if (i !== hero || i !== ui.page) { still(); hero = i; swipe.style.scrollSnapType = 'none'; swipe.scrollLeft = i * swipe.clientWidth; swipe.style.scrollSnapType = ''; sync(i); }
+      grab(); draw();
+    }
+    const still = () => { if (cards) cards.forEach(c => c.querySelectorAll('.fit,.first,.cut,.role,.facts,.wait').forEach(e => { e.style.visibility = e.style.opacity = e.style.transform = ''; })); };
+    function draw() {
+      const on = t > 0.0005, h = plates[hero], o = clamp((t - 0.24) / 0.5), late = clamp((t - 0.5) / 0.5), out = clamp(1 - t / 0.27), up = t > 0.5, row = $('#live .dots');
+      el.classList.toggle('on', on); swipe.inert = t === 1;
+      row.classList.toggle('stacked', up); $('#lall').setAttribute('aria-pressed', up);
+      const say = $('#ldraft b'); put(say, 'textContent', up ? 'Draft ' + tips[hero].p.last : 'Draft');
+      row.style.setProperty('--dots', clamp(1 - t * 2)); row.style.setProperty('--late', late);
+      plates.forEach((p, i) => { put(p.b, 'tabIndex', up ? 0 : -1); p.b.classList.toggle('on', i === hero); });
+      if (!on) return still();
+      plates.forEach((p, i) => {
+        if (i === hero) {
+          p.b.style.transform = `translateY(${p.y}px)`; p.b.style.opacity = 1; p.b.style.zIndex = 1; p.bg.style.opacity = o; p.end.style.opacity = p.rs.style.opacity = p.why.style.opacity = late;
+          name(p, big.S * (p.S / big.S) ** t, blend(big.W, p.W, t), blend(big.x, 16, t), blend(big.mid, p.mid, t));
+          p.fn.style.transform = `translate(${blend(big.fx, 0, t)}px,${blend(big.fy, 0, t)}px) scale(${blend(big.k, 1, t)})`;
+        } else {
+          const side = i < hero ? -1 : 1, far = Math.abs(i - hero);
+          p.b.style.transform = `translateY(${p.y + side * (1 - t) * (H * 0.45 + far * 54)}px)`; p.b.style.opacity = o; p.b.style.zIndex = 0; p.bg.style.opacity = p.end.style.opacity = p.rs.style.opacity = p.why.style.opacity = 1;
+          if (!p.rest) { name(p, p.S, p.W, 16, p.mid); p.fn.style.transform = ''; }
+        }
+        p.rest = i !== hero;
+      });
+      big.hide.forEach(e => { e.style.visibility = 'hidden'; });
+      big.fade.forEach(e => { e.style.opacity = out; e.style.transform = `translateY(${(h.mid - big.mid) * 0.35 * t}px)`; });
+    }
+    function go(to) {
+      goal = to; if (calm.matches) { t = to; v = 0; return draw(); }
+      if (!frame) { last = 0; frame = requestAnimationFrame(tick); }
+    }
+    function tick(n) {
+      let dt = last ? Math.min(0.034, (n - last) / 1000) : 1 / 60; last = n;
+      for (; dt > 0; dt -= 0.004) { const h = Math.min(dt, 0.004); v += (-210 * (t - goal) - 25 * v) * h; t += v * h; }
+      if (Math.abs(t - goal) < 0.0015 && Math.abs(v) < 0.02) { t = goal; v = 0; frame = 0; return draw(); }
+      if (t < 0) { t = 0; v = Math.max(0, v); }
+      draw(); frame = requestAnimationFrame(tick);
+    }
+    const halt = () => { cancelAnimationFrame(frame); frame = 0; v = 0; };
+    // The first time, the card gives a little by itself.
+    function nudge() {
+      if (calm.matches || held || t || !hints.squeeze) return;
+      if (document.querySelector('dialog.sheet[open], .stamp')) { later = setTimeout(nudge, 600); return; }
+      pick(ui.page); v = 4.6; go(0);
+    }
+    const gap = () => { const [a, b] = [...pts.values()]; return { d: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, y: (a[1] + b[1]) / 2 }; };
+    const near = y => { const r = el.getBoundingClientRect(); return plates.map((p, i) => [Math.abs(r.top + p.y + p.ph / 2 - y), i]).sort((a, b) => a[0] - b[0])[0][1]; };
+    const soft = x => x > 1 ? 1 + (1 - 1 / ((x - 1) * 0.6 + 1)) * 0.25 : Math.max(0, x);   // past the stack it gives a little and holds
+    function down(e) {
+      if (e.button > 0 || e.clientX < 20 && innerWidth < 481 || e.clientX > innerWidth - 20 && innerWidth < 481) return;   // the edges belong to the phone's own back swipe
+      if (e.isPrimary) pts.clear();
+      pts.set(e.pointerId, [e.clientX, e.clientY]); moved = false;
+      if (!ready()) build();
+      if (pts.size === 2) { const g = gap(); held = { pinch: g, t0: t, back: held ? held.back : Math.round(t) }; halt(); moved = true; pick(t < 0.5 ? ui.page : near(g.y)); return; }   // two fingers squeeze it too
+      if (pts.size > 2) return;
+      const mid = frame && t > 0.02 && t < 0.98, on = e.target.closest('.sq');
+      held = { id: e.pointerId, x: e.clientX, y: e.clientY, t0: t, on: false, open: t > 0.5, back: Math.round(t), i: on ? +on.dataset.i : hero, log: [[e.timeStamp, e.clientY]] };
+      if (mid) { halt(); held.on = true; held.dir = held.open ? null : -1; moved = true; }   // caught on its way
+    }
+    // Once the pull is on, it is no longer a scroll. Without this, Chrome swallows the next tap, such as one on Draft.
+    const mine = e => { if (held && (held.on || held.pinch) && e.cancelable) e.preventDefault(); };
+    addEventListener('pointermove', e => {
+      if (!held || !pts.has(e.pointerId)) return; pts.set(e.pointerId, [e.clientX, e.clientY]);
+      if (held.pinch) { if (pts.size < 2) return; const r = gap().d / held.pinch.d; t = clamp(held.t0 < 0.5 ? held.t0 + (1 - r) / 0.5 : held.t0 - (r - 1) / 0.9); return draw(); }
+      if (e.pointerId !== held.id) return;
+      const dx = e.clientX - held.x, dy = e.clientY - held.y;
+      if (!held.on) {
+        if (Math.abs(dy) < 7 || Math.abs(dy) < Math.abs(dx) * 1.2 || !held.open && dy > 0) return;   // a player folds upward
+        held.on = moved = true; held.y = e.clientY; held.dir = held.open ? Math.sign(dy) : -1; halt(); held.t0 = t;
+        try { el.parentElement.setPointerCapture(e.pointerId); } catch (err) { /* the finger is already gone */ }
+        pick(held.open ? held.i : ui.page);
+      }
+      if (held.dir === null) held.dir = Math.sign(dy) || null;
+      held.log.push([e.timeStamp, e.clientY]); while (held.log.length > 2 && e.timeStamp - held.log[0][0] > 90) held.log.shift();
+      const far = held.dir * (e.clientY - held.y) / D; t = soft(held.open ? held.t0 - far : held.t0 + far); draw();
+    });
+    const up = e => {
+      if (!pts.delete(e.pointerId) || !held) return;
+      const h = held, cancel = e.type !== 'pointerup'; if (!h.pinch && e.pointerId !== h.id) return;
+      held = null;
+      if (cancel) { pts.clear(); return h.on || h.pinch ? go(h.back) : undefined; }   // a call comes in: back to where it was
+      if (h.pinch) { pts.clear(); return end(t > 0.45 ? 1 : 0); }
+      // A tap opens him as the finger lifts: right after a pull some browsers swallow the click.
+      if (!h.on) { if (h.open && goal && Math.hypot(e.clientX - h.x, e.clientY - h.y) < 10) { const b = document.elementFromPoint(e.clientX, e.clientY), sq = b && b.closest('.sq'); if (sq && +sq.dataset.i === h.i) { pick(h.i); go(0); } } return; }
+      const a = h.log[0], b = h.log[h.log.length - 1], dt = b[0] - a[0], s = dt > 8 && e.timeStamp - b[0] < 80 ? (b[1] - a[1]) / dt * 1000 / D * (h.dir || -1) * (h.open ? -1 : 1) : 0;
+      v = clamp(s, -9, 9); end(t + v * 0.16 > 0.5 ? 1 : 0);
+    };
+    const end = to => { if (to) heard(); go(to); };
+    // The words have done their job.
+    const heard = () => { hints.squeeze = false; const row = $('#live .dots.new'); if (row) row.classList.remove('new'); };
+    addEventListener('pointerup', up); addEventListener('pointercancel', up);
+    return {
+      begin, heard,
+      // The button beside the dots does the same without a pull.
+      toggle() { if (!ready()) build(); held = null; heard(); if (goal === 0) { pick(ui.page); go(1); } else go(0); },
+      // The screen turned or changed its size.
+      again() { const was = el; if (key) begin(key); if (was) was.remove(); }
+    };
+  })();
   let timer, liveKey = '', flick = 0;
   function renderLive() {
     clearTimeout(timer);
@@ -498,7 +671,7 @@
     const w = d.querySelector('.swipe');
     if (w) {
       show(ui.page);
-      w.addEventListener('scroll', () => { const i = Math.round(w.scrollLeft / w.clientWidth); if (i !== ui.page) sync(i); }, { passive: true });
+      w.addEventListener('scroll', () => { deck.heard(); const i = Math.round(w.scrollLeft / w.clientWidth); if (i !== ui.page) sync(i); }, { passive: true });
       w.addEventListener('keydown', e => { const k = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (k) { e.preventDefault(); show(Math.max(0, ui.page + k), true); } });
     }
     // In a mock draft the other managers pick one at a time while you watch.
@@ -912,7 +1085,7 @@
   }
   function render() {
     drawn++;
-    if (ui.live && DA.draft && $('#live').open) { renderLive(); return finish(); }   // the tabs behind it can wait
+    if (ui.live && DA.draft && $('#live').open) { renderLive(); finish(); return settled(); }   // the tabs behind it can wait
     document.body.classList.toggle('intro', !shown++);   // the opening plays once
     if (!moveDrop) shell();
     const main = $('main'), from = TABS.findIndex(t => t[0] === main.dataset.tab), same = main.dataset.tab === ui.tab, y = same ? main.scrollTop : 0;
@@ -924,8 +1097,10 @@
     floating();
     tint(document.documentElement, ui.face);
     renderLive();
-    finish();
+    finish(); settled();
   }
+  // Live is drawn and its names are fitted.
+  const settled = () => { const on = ui.live && !!DA.draft; if (on) snug(); deck.begin(on ? liveKey : ''); };
   let turn = false, picks = 0;
   function update() {
     const up = active() && DA.myTurn(), n = DA.made().length, was = picks;
@@ -942,7 +1117,7 @@
     gaps: () => { ui.tab = 'players'; ui.list = 'gaps'; ui.pos = 'All'; render(); }, only: v => { ui.live = false; ui.tab = 'players'; ui.list = 'ranks'; ui.pos = v; render(); },
     slot: v => DA.change({ slot: (DA.slot - 1 + +v + DA.teams) % DA.teams + 1 }), page: v => show(+v, true),
     player: playerSheet, team: v => teamSheet(+v), draft: v => { if (!early()) DA.pick(v); }, any: () => picker('any'), log: () => picker('log'), skip: () => DA.skip(), undo: () => DA.undo(),
-    told, live: () => { ui.live = true; render(); }, shut: () => { ui.live = false; render(); }, new: startSheet, end: endSheet, rules: rulesSheet, sources: sourceSheet, report: v => reportSheet(v), past: pastSheet
+    told, compare: () => deck.toggle(), heard: () => deck.heard(), live: () => { ui.live = true; render(); }, shut: () => { ui.live = false; render(); }, new: startSheet, end: endSheet, rules: rulesSheet, sources: sourceSheet, report: v => reportSheet(v), past: pastSheet
   };
   // While you type, only what comes after the search field is drawn again. A new field would cut off the word the keyboard is still building.
   document.addEventListener('input', e => {
@@ -963,7 +1138,7 @@
   pull($('#live'), '.head', $('#live'), v => { flick = v; ui.live = false; render(); });
 
   let resized;
-  addEventListener('resize', () => { clearTimeout(resized); resized = setTimeout(() => { document.querySelectorAll('.intro, .enter').forEach(e => e.classList.remove('intro', 'enter')); document.querySelectorAll('.fit[data-ok]').forEach(e => e.removeAttribute('data-ok')); fitAll(); }, 120); });
+  addEventListener('resize', () => { clearTimeout(resized); resized = setTimeout(() => { document.querySelectorAll('.intro, .enter').forEach(e => e.classList.remove('intro', 'enter')); document.querySelectorAll('.fit[data-ok]').forEach(e => e.removeAttribute('data-ok')); fitAll(); snug(); deck.again(); }, 120); });
 
   // Names are measured, so wait for the typeface, but never for long.
   const type = Promise.race([Promise.all(['700 40px Anybody', '500 16px "Mona Sans"'].map(f => document.fonts.load(f))), new Promise(r => setTimeout(r, 1500))]).catch(() => {});
