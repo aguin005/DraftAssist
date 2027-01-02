@@ -63,6 +63,10 @@ The icon appears on your home screen as **DraftAssist**. Open it from there and 
 
 Start a **Mock Draft** and the app plays the other managers. Start a **Real Draft** and you log each pick as it happens. Either one ends with a graded report.
 
+Some things go faster with one slide of a finger. Each one shows itself the first time, and every one of them can also be done with plain taps:
+
+- **Log a pick by its first letter.** While you log another team's pick, press a letter at the right edge, slide onto the player and let go. The letters are those of the last names still on the board, and the likeliest players of each letter come up first. Let go beside the names and nothing is logged.
+
 ## How it looks
 
 The app wears the colors of the player you are looking at, and sets his name as wide as the screen, like the plate on a jersey. The 32 club color pairs are in `app/clubs.js`, each adjusted so text stays readable. Player photos and team logos load from ESPN, or from Sleeper when ESPN has none. If a photo can't load, you see the player's position instead. White is for names and odds, green for value, blue for the bench, and yellow for the clock and what to tap next.
@@ -124,4 +128,5 @@ python3 scripts/build_data.py
 - `icons/` holds the home screen icons, and `docs/` holds the icon in this README.
 - `og.png` is the picture people see when you share the link. It is made from `docs/share.html`, which explains how to redo it.
 - `tests/polish.test.js` fails if a stray color, tiny text, a harsh fade or a missing link preview slips in.
+- `tests/hands.test.js` tries every gesture by finger in a real browser. It needs [Playwright](https://playwright.dev) and skips itself without it.
 - `mockups/` holds the three early layouts this app grew out of.

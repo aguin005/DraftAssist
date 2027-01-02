@@ -73,6 +73,25 @@
     });
   }
 
+  // A gesture introduces itself once, the first time its screen is seen: it moves a little, with one line of words that
+  // leaves for good when the gesture is used or the line is closed. Kept apart from the drafts, so those stay as they are.
+  const TOLD = 'draftassist-told', hints = {};
+  function hint(k) {
+    if (hints[k] === undefined) {
+      hints[k] = false;
+      try { const list = (localStorage.getItem(TOLD) || '').split(' ').filter(Boolean); if (!list.includes(k)) { localStorage.setItem(TOLD, [...list, k].join(' ')); hints[k] = true; } } catch (err) { /* without storage it would come back every time, so it stays away */ }
+    }
+    return hints[k];
+  }
+  const tip = (k, text) => hint(k) ? `<p class="tip" data-tip="${k}"><span>${text}</span><button class="ic" data-act="told:${k}" id="tip-${k}" aria-label="Close this tip">${icon('close', 16)}</button></p>` : '';
+  function told(k) {
+    hints[k] = false;
+    document.querySelectorAll(`[data-tip="${k}"]`).forEach(e => { const a = move(e, [{ opacity: 1 }, { opacity: 0 }], 160, 'ease-out', { fill: 'forwards' }), go = () => {
+      const next = e.nextElementSibling, y = next && next.getBoundingClientRect().top; e.remove();
+      if (next) move(next, [{ transform: `translateY(${y - next.getBoundingClientRect().top}px)` }, { transform: 'none' }], 380);
+    }; if (a) a.onfinish = go; else go(); });
+  }
+
   // ---------- sheets that move ----------
   // A sheet goes back down where it came from. It leaves as a popover: still on top, while the page behind it already answers.
   // Browsers without popovers close it at once. v is the speed of the finger that threw it, in pixels per millisecond.
@@ -554,42 +573,164 @@
     const log = mode === 'log';
     fresh = performance.now();
     let pos = 'All', q = '';
-    const d = sheet('', `${field()}<div class="mount"></div>`), m = d.querySelector('.mount'), input = d.querySelector('.q');
+    const d = sheet('', `${field()}<div class="mount"></div>`, log && (() => { hints.slide = false; })), m = d.querySelector('.mount'), input = d.querySelector('.q');
     d.classList.add('tall');
     // After a pick, his row goes up to the team that took him and the names below close the gap.
     const rows = () => new Map([...m.querySelectorAll('.row')].slice(0, 14).map(b => [b.dataset.id, b.getBoundingClientRect()]));
     const settle = (was, row) => {
       const box = d.getBoundingClientRect(), at = was.get(row.dataset.id) || row.getBoundingClientRect(), old = row.cloneNode(true), to = d.querySelector('.bar h2').getBoundingClientRect();
-      old.removeAttribute('id'); old.className += ' flown'; old.style.cssText = `left:${at.left - box.left}px;top:${at.top - box.top}px;width:${at.width}px`;
+      old.removeAttribute('id'); old.className += ' flown'; old.style.cssText = `${row.dataset.paint || ''};left:${at.left - box.left}px;top:${at.top - box.top}px;width:${at.width}px`;
       d.append(old);
       const fly = move(old, [{ transform: 'none', opacity: 1 }, { opacity: 1, offset: 0.5 }, { transform: `translateY(${to.top - at.top - 10}px) scale(.8)`, opacity: 0 }], 380, 'cubic-bezier(.4,0,.2,1)', { fill: 'forwards' });
       if (fly) fly.onfinish = () => old.remove(); else old.remove();
       for (const b of [...m.querySelectorAll('.row')].slice(0, 14)) { const a = was.get(b.dataset.id), dy = a ? a.top - b.getBoundingClientRect().top : 66; if (dy) move(b, [{ transform: `translateY(${dy}px)` }, { transform: 'none' }], 380); }
     };
+    const open = () => DA.available().filter(p => (pos === 'All' || p.pos === pos) && match(p, q));
+    // Logged, and ready for the next team.
+    const log1 = (id, row, was) => {
+      DA.pick(id); fresh = performance.now();
+      if (DA.done() || DA.myTurn()) return d.close();
+      input.value = q = ''; pos = 'All'; draw(); d.querySelector('.in').scrollTop = 0; settle(was, row);
+    };
+    const rail = log && letters(d, m, () => q ? [] : open(), (id, row) => { const was = rows(); was.delete(id); log1(id, row, was); });
     const draw = () => {
       const t = mode === 'keep' ? 'Add a Keeper' : log ? `${who()}, Pick ${code(now())}` : 'Draft a Player';
       d.setAttribute('aria-label', t); const h = d.querySelector('.bar h2'); h.innerHTML = `<span>${esc(t)}</span>`; if (log) roll(h.firstChild, 'picker');
-      const list = DA.available().filter(p => (pos === 'All' || p.pos === pos) && match(p, q));
+      const list = open();
       if (log) list.sort((a, b) => a.cost - b.cost);   // most likely picks first
-      m.innerHTML = pills(pos) + `<div class="list">${list.slice(0, 60).map(p => `<button class="row" data-id="${p.id}">${shot(p)}<span><b>${name(p)}</b><small>${brief(p)}</small></span><span class="end sub">${DA.SKILL.includes(p.pos) ? nth(p.rank) : ''}</span></button>`).join('')}${mode === 'keep' ? (list.length ? '' : '<p class="kv sub">No available player matches.</p>') : `<button class="row" data-id="" id="none"><span class="pos">${icon('plus')}</span><span><b>Player Not Listed</b><small>Counts the pick without a name</small></span><span></span></button>`}</div>${log && DA.made().length ? '<button class="plain" id="back">Undo Last Pick</button>' : ''}`;
-      finish();
+      m.innerHTML = pills(pos) + (log ? tip('slide', 'Slide from a letter onto a player, then let go.') : '') + `<div class="list">${list.slice(0, 60).map(p => `<button class="row" data-id="${p.id}">${shot(p)}<span><b>${name(p)}</b><small>${brief(p)}</small></span><span class="end sub">${DA.SKILL.includes(p.pos) ? nth(p.rank) : ''}</span></button>`).join('')}${mode === 'keep' ? (list.length ? '' : '<p class="kv sub">No available player matches.</p>') : `<button class="row" data-id="" id="none"><span class="pos">${icon('plus')}</span><span><b>Player Not Listed</b><small>Counts the pick without a name</small></span><span></span></button>`}</div>${log && DA.made().length ? '<button class="plain" id="back">Undo Last Pick</button>' : ''}`;
+      finish(); if (rail) rail();
     };
     input.oninput = () => { q = input.value; draw(); };
     m.onclick = e => {
       const b = e.target.closest('button'); if (!b) return;
       if (b.id === 'back') { DA.undo(); return DA.myTurn() ? d.close() : draw(); }
+      if (b.matches('.tip *')) return;
       if (b.dataset.act) { pos = b.dataset.act.split(':')[1]; e.stopPropagation(); return draw(); }
       if (early()) return;
       if (mode === 'keep') { d.close(); return done(b.dataset.id); }
-      if (!log) d.close();
-      const was = log && rows();
-      DA.pick(b.dataset.id);
-      if (!log) return;
-      fresh = performance.now();
-      if (DA.done() || DA.myTurn()) return d.close();
-      input.value = q = ''; pos = 'All'; draw(); d.querySelector('.in').scrollTop = 0; settle(was, b);
+      if (log) return log1(b.dataset.id, b, rows());
+      d.close(); DA.pick(b.dataset.id);
     };
     draw();
+  }
+  // The first letters of the last names, down the right edge. Press one and its likeliest players stand beside the finger:
+  // slide onto a name and let go, and he is logged. Let go anywhere else and nothing happens, except that on a letter
+  // the names stay for a tap. The search field and the list do the same for VoiceOver and the keyboard, so this hides from them.
+  function letters(d, m, open, take) {
+    const rail = document.createElement('div'), fan = document.createElement('div'), SMALL = 0.5455;   // letters are drawn at the size they grow to, so they stay sharp
+    rail.className = 'rail'; fan.className = 'fan'; rail.setAttribute('aria-hidden', 'true'); fan.setAttribute('aria-hidden', 'true');
+    d.append(fan, rail);
+    let spots = [], top = 0, len = 1, cur = -1, finger = null, aim = -1, list = [], base = 0, dir = 1, tall = 62, at = -1, want = -1, was = null, frame = 0, grown = 0, goal = 0, wide = 0, warm;
+    const GAP = 6, first = p => { const c = (DA.plain(p.last)[0] || '').toUpperCase(); return /[A-Z]/.test(c) ? c : '#'; };
+    const big = p => p.last + (p.name.startsWith(`${p.first} ${p.last}`) ? p.name.slice(p.first.length + 1 + p.last.length) : '');   // Walker III
+    const card = (p, k) => `<button class="plate" tabindex="-1" data-id="${p.id}" data-paint="${paint(p)}" style="${paint(p)}"><span class="lead">${p.pos}</span><span class="who"><small><span><b>${esc(p.first)}</b>${p.pos === 'DEF' ? '' : ', ' + esc(club(p))}</span>${tag(p)}</small><span class="line">${fit(big(p), 34)}</span></span></button>`;
+    function lay() {
+      if (finger !== null) return;
+      const by = {};
+      open().sort((a, b) => a.cost - b.cost).forEach(p => { const k = first(p); (by[k] = by[k] || []).push(p); });
+      const keys = Object.keys(by).sort((a, b) => (a === '#') - (b === '#') || (a < b ? -1 : 1)), box = d.getBoundingClientRect();
+      if (d.classList.contains('lettered') !== keys.length > 1 && d.classList.toggle('lettered')) trim();   // the rows are narrower now
+      if (keys.length < 2) { spots = []; rail.innerHTML = ''; return; }
+      // On a low screen the letters use the whole height beside the search field too.
+      const low = d.offsetHeight < 590, from = low ? d.querySelector('.find').getBoundingClientRect().top : m.querySelector('.pills').getBoundingClientRect().bottom + 14;
+      d.classList.toggle('low', low); top = Math.round(from + d.querySelector('.in').scrollTop - box.top); len = Math.min(d.offsetHeight - top - 22, keys.length * 44); tall = low ? 56 : 62; wide = box.width;
+      rail.style.top = top + 'px'; rail.style.height = len + 'px';
+      if (keys.join('') !== spots.map(s => s.k).join('')) { rail.innerHTML = '<i class="bead"></i>' + keys.map(k => `<span>${k}</span>`).join(''); spots = keys.map((k, i) => ({ k, el: rail.children[i + 1] })); }
+      spots.forEach((s, i) => { s.y = (i + 0.5) / spots.length * len; s.el.style.top = s.y + 'px'; s.list = by[s.k]; s.ready = null; });
+      wave(); clearTimeout(warm); warm = setTimeout(heat, 420, 0);
+    }
+    // Every name that can fan out is made and measured before a finger asks for it, a few letters at a time.
+    function heat(i) {
+      if (!d.open || i >= spots.length) return;
+      const busy = finger !== null || fan.children.length;
+      if (!busy) {
+        const box = document.createElement('div'), some = spots.slice(i, i + 3); box.className = 'fan'; box.style.visibility = 'hidden'; d.append(box);
+        box.innerHTML = some.map(s => s.list.slice(0, 5).map(card).join('')).join(''); fitAll(); some.forEach(s => { s.ready = [...box.children].splice(0, Math.min(5, s.list.length)); s.ready.forEach(b => b.remove()); }); box.remove(); i += 3;
+      }
+      warm = setTimeout(heat, busy ? 300 : 30, i);
+    }
+    // Letters lean away from the finger, the closest ones furthest, and on a short rail they make room for each other.
+    function wave() {
+      const step = len / spots.length, near = Math.max(58, step * 2.6), more = Math.max(0.35, Math.min(1.1, step / 22)), part = step < 21 ? 0.6 : 0;
+      spots.forEach((s, i) => { const f = at < 0 ? 0 : Math.exp(-(((s.y - at) / near) ** 2)) * grown; s.el.style.transform = `translate(${(-34 * f).toFixed(2)}px,${((s.y - at) * f * part).toFixed(2)}px) scale(${(SMALL * (1 + more * f)).toFixed(3)})`; s.el.style.opacity = step < 12.5 && i % 2 ? Math.min(1, f * 3).toFixed(2) : ''; });   // so low that they would touch: every other letter waits until the finger is near
+      if (rail.firstChild) rail.firstChild.style.transform = `translateY(${at}px)`;
+    }
+    function tick() {
+      frame = 0;
+      if (calm.matches) { grown = goal; at = want; }
+      grown += (goal - grown) * 0.24; if (Math.abs(goal - grown) < 0.004) grown = goal;
+      at += (want - at) * 0.5; if (Math.abs(want - at) < 0.2) at = want;
+      wave();
+      if (grown !== goal || at !== want) run();
+    }
+    const run = () => { if (!frame) frame = requestAnimationFrame(tick); };
+    function fanOut(i) {
+      const s = spots[i], anew = cur < 0; if (!s || i === cur) return;
+      cur = i; spots.forEach((x, k) => x.el.classList.toggle('on', k === i));
+      list = s.list.slice(0, Math.min(5, Math.floor((len + GAP + 8) / (tall + GAP))));
+      // The likeliest player is level with the finger, the others follow toward the middle of the sheet.
+      const mid = top + s.y, span = (list.length - 1) * (tall + GAP); dir = s.y < len * 0.5 ? 1 : -1;
+      base = mid - tall / 2; base = dir > 0 ? Math.max(d.querySelector('.in').offsetTop - 4, Math.min(base, top + len - tall - span)) : Math.max(base, top + span);
+      if (s.ready) s.ready.forEach(b => b.getAnimations().forEach(a => a.cancel()));
+      if (s.ready) fan.replaceChildren(...s.ready.slice(0, list.length)); else { fan.innerHTML = list.map(card).join(''); fitAll(); }
+      [...fan.children].forEach((b, k) => { b.style.height = tall + 'px'; b.style.translate = `0 ${base + dir * k * (tall + GAP)}px`; b.classList.remove('on'); b.inert = false; });
+      [...fan.children].forEach((b, k) => anew ? move(b, [{ transform: 'translateX(54px) scale(.7)', opacity: 0 }, { transform: 'none', opacity: 1 }], 300, SPRING, { delay: k * 22, fill: 'backwards' }) : move(b, [{ transform: 'translateX(14px)', opacity: 0.4 }, { transform: 'none', opacity: 1 }], 160, 'ease-out'));
+    }
+    function shut(ms = 170) {
+      cur = aim = -1; finger = null; goal = 0; run(); d.classList.remove('fanned'); fan.classList.remove('aim', 'set');
+      spots.forEach(x => x.el.classList.remove('on'));
+      [...fan.children].forEach(b => { const a = move(b, [{ opacity: getComputedStyle(b).opacity }, { opacity: 0 }], ms, 'ease-out', { fill: 'forwards' }); b.inert = true; if (a) a.onfinish = () => b.remove(); else b.remove(); });
+    }
+    const point = k => { if (k === aim) return; aim = k; fan.classList.toggle('aim', k >= 0); [...fan.children].forEach((b, i) => b.classList.toggle('on', i === k)); };
+    function follow(e) {
+      const box = d.getBoundingClientRect(), y = e.clientY - box.top, x = box.right - e.clientX;
+      // A finger on its way to a player keeps its letter, also when it leaves at an angle.
+      if (!was) was = { x, y, l: 0, u: 0 };
+      was.l = was.l * 0.5 + (x - was.x) * 0.5; was.u = was.u * 0.5 + Math.abs(y - was.y) * 0.5; was.x = x; was.y = y;
+      if (x < (aim >= 0 ? 48 : 62)) {   // on the letters
+        point(-1);
+        if (cur >= 0 && was.l > 0.2 && was.l > was.u * 0.3) return;
+        want = Math.max(2, Math.min(len - 2, y - top)); if (at < 0 || !grown) at = want;
+        fanOut(Math.max(0, Math.min(spots.length - 1, Math.floor(want / len * spots.length)))); run();
+      } else {   // on a player, or beside them all
+        const k = Math.round((y - base - tall / 2) / (dir * (tall + GAP)));
+        point(x <= box.width && k >= 0 && k < list.length && Math.abs(y - base - tall / 2 - dir * k * (tall + GAP)) < tall / 2 + 10 ? k : -1);
+      }
+    }
+    rail.addEventListener('pointerdown', e => {
+      if (!e.isPrimary || e.button > 0 || !spots.length || d.classList.contains('going')) return;
+      e.preventDefault(); if (document.activeElement && document.activeElement.matches('.q')) document.activeElement.blur();
+      spots.forEach(s => s.el.getAnimations().forEach(a => a.cancel()));
+      cur = aim = -1; fan.innerHTML = ''; fan.classList.remove('set', 'aim');
+      finger = e.pointerId; was = null; goal = 1; grown = Math.max(grown, 0.01); d.classList.add('fanned');
+      try { rail.setPointerCapture(e.pointerId); } catch (err) { /* the finger is already gone */ }
+      follow(e);
+    });
+    rail.addEventListener('pointermove', e => { if (e.pointerId === finger) follow(e); });
+    rail.addEventListener('pointerup', e => {
+      if (e.pointerId !== finger) return;
+      if (aim >= 0) return choose(fan.children[aim]);
+      const box = d.getBoundingClientRect();
+      if (box.right - e.clientX >= 62) return shut();
+      finger = null; fan.classList.add('set');   // let go on a letter: the players stay, and a tap takes one
+    });
+    rail.addEventListener('pointercancel', e => { if (e.pointerId === finger) shut(); });
+    function choose(b) {
+      const id = b.dataset.id;
+      finger = null; if (hints.slide) hints.slide = false;
+      take(id, b); b.remove(); shut(90);
+    }
+    fan.addEventListener('click', e => { const b = e.target.closest('.plate'); if (b && !b.inert && fan.classList.contains('set')) { e.stopPropagation(); choose(b); } });
+    // A second finger takes it all back. A touch beside the names that stayed open closes them, and does nothing else.
+    d.addEventListener('pointerdown', e => {
+      if (finger !== null && e.pointerId !== finger) { e.stopPropagation(); return shut(); }
+      if (fan.classList.contains('set') && !e.target.closest('.fan, .rail')) shut();
+    }, true);
+    addEventListener('resize', function again() { if (!d.isConnected) return removeEventListener('resize', again); if (finger !== null || fan.children.length) shut(0); requestAnimationFrame(lay); });
+    // The first time, a wave runs down the letters.
+    if (hint('slide')) setTimeout(() => { if (finger === null && d.open) spots.forEach((s, i) => move(s.el, [{}, { transform: `translate(-26px,0) scale(${SMALL * 1.7})`, color: 'var(--flag)' }, {}], 620, 'ease-in-out', { delay: i * 34 })); }, 620);
+    return lay;
   }
   function teamSheet(t) {
     const s = DA.stats(t), me = t === DA.slot;
@@ -801,7 +942,7 @@
     gaps: () => { ui.tab = 'players'; ui.list = 'gaps'; ui.pos = 'All'; render(); }, only: v => { ui.live = false; ui.tab = 'players'; ui.list = 'ranks'; ui.pos = v; render(); },
     slot: v => DA.change({ slot: (DA.slot - 1 + +v + DA.teams) % DA.teams + 1 }), page: v => show(+v, true),
     player: playerSheet, team: v => teamSheet(+v), draft: v => { if (!early()) DA.pick(v); }, any: () => picker('any'), log: () => picker('log'), skip: () => DA.skip(), undo: () => DA.undo(),
-    live: () => { ui.live = true; render(); }, shut: () => { ui.live = false; render(); }, new: startSheet, end: endSheet, rules: rulesSheet, sources: sourceSheet, report: v => reportSheet(v), past: pastSheet
+    told, live: () => { ui.live = true; render(); }, shut: () => { ui.live = false; render(); }, new: startSheet, end: endSheet, rules: rulesSheet, sources: sourceSheet, report: v => reportSheet(v), past: pastSheet
   };
   // While you type, only what comes after the search field is drawn again. A new field would cut off the word the keyboard is still building.
   document.addEventListener('input', e => {
