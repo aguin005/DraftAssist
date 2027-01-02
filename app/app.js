@@ -290,20 +290,104 @@
     if (!fall.length && !early.length) return '';
     return `<h2>Trends</h2><div class="list">${fall.map(p => line(p, 1, '+' + (n - p.rank), `Still here, ranked ${nth(p.rank)}`)).join('')}${early.map(x => line(x.p, 0, x.n - x.p.rank, `Went early to ${esc(DA.manager(DA.teamAt(x.n)))}`)).join('')}</div>`;
   }
+  // Look ahead. One bar for each coming pick, yours in yellow, and a lens to slide along them. The plates below drain as the
+  // odds fall. Every number comes from DA.lasts(), worked out for all the picks before a finger touches it.
+  const look = (() => {
+    const PAD = 12, clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+    let picks = [], mine = [], tips = [], box, rule, lens, bars, rows, shown = [], x = 0, v = 0, goal = 0, frame = 0, last = 0, held = null, said = -1, W = 1, lag = 0, key = '', later, eye;
+    const at = k => PAD + k / (picks.length - 1) * (W - 2 * PAD), list = a => a.length > 1 ? `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}` : a[0];
+    // From the pick on the clock, or the one after yours, past your next one. Keepers' picks are never made, so they are not here.
+    function html(players) {
+      const up = DA.myTurn(), all = DA.order().filter(n => up ? n > now() : n >= now()), own = all.reduce((a, n, i) => DA.teamAt(n) === DA.slot ? [...a, i] : a, []);
+      picks = own.length ? all.slice(0, Math.max(own[0] + 15, own[1] + 3 < 48 ? own[1] + 3 : 0)) : []; mine = own.filter(i => i < picks.length); tips = players;
+      if (picks.length < 3) { picks = []; return `<p class="sub note">Rings show the chance of lasting to pick ${up ? DA.myAfter() : DA.myNext()}.</p><div class="plates">${players.map(a => plate(a.p, a.p.pos, mini(up ? a.lasts : a.chance))).join('')}</div>`; }
+      return `<div class="look mine"><p class="top2"><span>Estimated chance to reach</span><b>Pick ${picks[mine[0]]}</b></p><div class="rule" id="look" role="slider" tabindex="0" aria-label="Look ahead to a pick" aria-valuemin="${picks[0]}" aria-valuemax="${picks[picks.length - 1]}">${picks.map((n, i) => `<i${mine.includes(i) ? ' class="me"' : ''}></i>`).join('')}<span class="lens"></span></div><p class="sub turn"><span>Your next pick</span></p></div>
+        <div class="plates drain">${players.map(a => plate(a.p, a.p.pos, mini(up ? a.lasts : a.chance))).join('')}</div>`;
+    }
+    // The page was drawn: take up the new pieces. The lens stays where it was as long as nobody has picked.
+    function begin() {
+      cancelAnimationFrame(frame); clearTimeout(later); if (eye) eye.disconnect(); frame = 0; held = null; v = lag = 0; said = -1; box = $('main .look');
+      if (!box || !picks.length) { box = null; return; }
+      const k = `${DA.draft.id}:${DA.made().length}:${picks.length}:${DA.slot}`; if (k !== key) goal = mine[0]; key = k; x = goal;
+      rule = box.children[1]; lens = rule.lastChild; bars = [...rule.querySelectorAll('i')]; shown = [];
+      rows = [...box.nextElementSibling.children].map((b, i) => {
+        b.insertAdjacentHTML('afterbegin', '<span class="fill"></span>'); const c = b.querySelectorAll('.end circle')[1];
+        return { fill: b.firstChild, who: b.querySelector('.who'), lead: b.querySelector('.lead'), ring: b.querySelector('.end svg'), arc: c, len: 2 * Math.PI * c.getAttribute('r'), txt: b.querySelector('.end text'), odds: picks.map(n => DA.lasts(tips[i].p, n)), was: '' };
+      });
+      size(); draw();
+      rule.addEventListener('pointerdown', down);
+      rule.addEventListener('keydown', e => { const d = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1, PageUp: 5, PageDown: -5, Home: -99, End: 99 }[e.key]; if (d) { e.preventDefault(); used(); go(clamp(Math.round(goal) + d, 0, picks.length - 1)); } });
+      if (!window.IntersectionObserver) return;
+      eye = new IntersectionObserver(([e]) => { if (e.isIntersecting && hint('look')) { eye.disconnect(); said = -1; draw(); if (!calm.matches && !held) later = setTimeout(nudge, 500); } }, { threshold: 1, rootMargin: '0px 0px -150px' }); eye.observe(rule);
+    }
+    const size = () => { W = rule.clientWidth; bars.forEach((b, i) => { b.style.left = at(i) + 'px'; }); };
+    function draw() {
+      const n = picks.length, k = clamp(x, 0, n - 1), i = Math.min(n - 2, Math.floor(k)), f = k - i;
+      lens.style.transform = `translateX(${at(x).toFixed(2)}px)`;
+      // The picks under the lens stand taller, like under a loupe.
+      bars.forEach((b, j) => { const d = j - x, g = Math.abs(d) > 4 ? 0 : Math.exp(-(d * d) / 1.1); if (shown[j] === g) return; shown[j] = g; const me = b.className === 'me'; b.style.transform = `scale(${(1 + 0.35 * g).toFixed(3)},${((me ? 0.8 : 0.34) + (me ? 0.2 : 0.42) * g).toFixed(3)})`; });
+      rows.forEach(r => {
+        const o = r.odds[i] + (r.odds[i + 1] - r.odds[i]) * f, t = DA.pct(o); if (r.was !== t) { r.was = t; r.txt.textContent = t; r.ring.setAttribute('aria-label', t); }
+        r.arc.setAttribute('stroke-dasharray', `${Math.max(0.01, o * r.len).toFixed(2)} ${r.len.toFixed(2)}`); r.arc.style.opacity = clamp(o * 25, 0, 1);
+        r.fill.style.transform = `translateX(${((o - 1) * 100).toFixed(2)}%)`; r.who.style.opacity = r.lead.style.opacity = 0.5 + 0.5 * clamp(o / 0.2, 0, 1);
+      });
+      const p = Math.round(k); if (p === said) return; said = p;
+      const pick = picks[p], t = DA.teamAt(pick), me = t === DA.slot, w = DA.wants(t), own = mine.indexOf(p);
+      const text = me ? (!own ? 'Your next pick' : mine[own - 1] === p - 1 ? 'Yours too, right after it' : 'Your pick after that') : `${DA.manager(t)} picks${pick === now() ? ' now' : ''}${w.length ? ', still needs ' + list(w) : ''}`;
+      box.classList.toggle('mine', me); box.firstChild.lastChild.textContent = 'Pick ' + pick;
+      box.lastElementChild.firstChild.textContent = hints.look ? 'Slide to look ahead' : text; box.classList.toggle('new', !!hints.look);
+      rule.setAttribute('aria-valuenow', pick); rule.setAttribute('aria-valuetext', `Pick ${pick}. ${text}`);
+    }
+    function used() { clearTimeout(later); if (hints.look) { hints.look = false; said = -1; } }
+    // The first time it comes into view, the lens looks ahead by itself and comes back.
+    function nudge() { const home = goal; go(Math.min(picks.length - 1, home + 3)); later = setTimeout(() => go(home), 620); }
+    function go(to) { goal = to; if (calm.matches) { x = to; v = 0; return draw(); } if (!frame) { last = 0; frame = requestAnimationFrame(tick); } }
+    function tick(t) {
+      let dt = last ? Math.min(0.034, (t - last) / 1000) : 1 / 60; last = t; frame = 0;
+      if (held) {   // the lens catches up with the finger, then stays on it
+        lag *= Math.exp(-dt * 22); if (Math.abs(lag) < 0.01) lag = 0; x = held.to + lag; draw(); if (lag) frame = requestAnimationFrame(tick); return;
+      }
+      for (; dt > 0; dt -= 0.004) { const h = Math.min(dt, 0.004); v += (-150 * (x - goal) - 19 * v) * h; x += v * h; }
+      if (Math.abs(x - goal) < 0.004 && Math.abs(v) < 0.03) { x = goal; v = 0; return draw(); }
+      draw(); frame = requestAnimationFrame(tick);
+    }
+    // Your own picks hold the lens a little.
+    const sticky = k => { for (const m of mine) { const d = k - m; if (Math.abs(d) < 0.9) return m + Math.sign(d) * 0.9 * (Math.abs(d) / 0.9) ** 2.2; } return k; };
+    const where = e => sticky(clamp((e.clientX - rule.getBoundingClientRect().left - PAD) / (W - 2 * PAD) * (picks.length - 1), 0, picks.length - 1));
+    function down(e) {
+      if (e.button > 0 || !e.isPrimary || innerWidth < 481 && (e.clientX < 20 || e.clientX > innerWidth - 20)) return;   // the edges belong to the phone's own back swipe
+      try { rule.setPointerCapture(e.pointerId); } catch (err) { /* the finger is already gone */ }
+      used(); const to = where(e); held = { id: e.pointerId, to, back: goal, log: [[e.timeStamp, to]] }; lag = calm.matches ? 0 : x - to; v = 0; rule.classList.add('on');
+      if (calm.matches) { x = to; draw(); } else if (!frame) { last = 0; frame = requestAnimationFrame(tick); }
+    }
+    addEventListener('pointermove', e => {
+      if (!held || e.pointerId !== held.id) return; held.to = where(e); held.log.push([e.timeStamp, held.to]); while (held.log.length > 2 && e.timeStamp - held.log[0][0] > 90) held.log.shift();
+      if (!frame) { x = held.to; draw(); }
+    });
+    const up = e => {
+      if (!held || e.pointerId !== held.id) return; const h = held, a = h.log[0], b = h.log[h.log.length - 1], dt = b[0] - a[0]; held = null; rule.classList.remove('on');
+      if (e.type !== 'pointerup') return go(h.back);   // the page scrolled, or a call came in
+      v = dt > 8 && e.timeStamp - b[0] < 80 ? clamp((b[1] - a[1]) / dt * 1000, -90, 90) : 0;
+      const end = x + v * 0.12; go(mine.slice().sort((p, q) => Math.abs(p - end) - Math.abs(q - end))[0]);   // it settles on one of your picks
+    };
+    addEventListener('pointerup', up); addEventListener('pointercancel', up);
+    addEventListener('resize', () => { if (!box || !box.isConnected) return; if (held) { const h = held; held = null; rule.classList.remove('on'); go(h.back); } shown = []; size(); draw(); });
+    return { html, begin };
+  })();
   function pickCard() {
-    const tips = DA.advise(3);
+    const tips = DA.advise(5);
     if (!DA.myTurn()) {
       const n = DA.untilMe(), left = DA.order().length - DA.made().length, prior = DA.recent(1)[0];
       ui.face = prior && prior.p || tips[0] && tips[0].p;
       return `<section class="poster"><p>${n ? 'You are up in' : 'Your team is set, with'}</p><div class="line">${fit(String(n || left), 150, 210, 150, 'left')}</div><p>${n ? (n === 1 ? 'pick' : 'picks') : (left === 1 ? 'pick' : 'picks') + ' left'}. ${esc(who())} is picking now.</p>${action()}</section>
-        ${alertCard()}${tips.length ? `<h2>Could Reach You</h2><p class="sub note">Rings show the chance of lasting to pick ${DA.myNext()}.</p><div class="plates">${tips.map(a => plate(a.p, a.p.pos, mini(a.chance))).join('')}</div>` : ''}`;
+        ${alertCard()}${tips.length ? `<h2>Could Reach You</h2>${look.html(tips)}` : ''}`;
     }
     if (!tips.length) { ui.face = null; return `<section class="poster"><p><b class="flag">You are up.</b> Nobody on the list is left.</p><button class="go" id="any" data-act="any">Log Your Pick</button></section>`; }
     const [a, ...rest] = tips, p = a.p;
     ui.face = p;
     return `<section class="poster"><p><b class="flag">You are up.</b> ${a.fills}.</p><button class="line" id="lead" data-act="player:${p.id}" aria-label="${esc(p.name)}, details"><span class="top"><small>${esc(p.first)}${tag(p)}</small>${shot(p, 'cut')}</span>${fit(p.last, 96, 150)}</button><p>${brief(p)}, ranked ${nth(p.rank)}. ${a.next ? risk(a.lasts, a.next) : 'This is your last pick.'}${a.wait ? ' If you wait, expect ' + stop(esc(a.wait.name)) : ''}</p>
       <div class="two"><button class="go alt" id="open" data-act="live">Open Live</button>${go('draft', 'draft:' + p.id, 'Draft ' + p.last, 'Draft')}</div></section>
-      ${alertCard()}${rest.length ? `<h2>Also Consider</h2>${a.next ? `<p class="sub note">Rings show the chance of lasting to pick ${a.next}.</p>` : ''}<div class="plates">${rest.map(x => plate(x.p, x.p.pos, x.next ? mini(x.lasts) : '')).join('')}</div>${more('any', 'any', 'Someone Else')}` : ''}`;
+      ${alertCard()}${rest.length ? `<h2>Also Consider</h2>${a.next ? look.html(rest) : `<div class="plates">${rest.map(x => plate(x.p, x.p.pos, '')).join('')}</div>`}${more('any', 'any', 'Someone Else')}` : ''}`;
   }
   const ringCard = () => { const s = DA.stats(); return `<h2>Team Rings</h2><button class="card" id="rc" data-act="tab:team"><span class="rc">${rings('sum', trio(s), 138, 17, 2, trioText(s))}${legend(s)}</span></button>`; };
   const during = () => `${pickCard()}${ringCard()}<div class="pair">${clock()}${runs()}</div>${trends()}`;
@@ -1097,7 +1181,7 @@
     floating();
     tint(document.documentElement, ui.face);
     renderLive();
-    finish(); settled();
+    finish(); look.begin(); settled();
   }
   // Live is drawn and its names are fitted.
   const settled = () => { const on = ui.live && !!DA.draft; if (on) snug(); deck.begin(on ? liveKey : ''); };
