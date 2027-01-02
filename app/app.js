@@ -910,7 +910,7 @@
     // Letters lean away from the finger, the closest ones furthest, and on a short rail they make room for each other.
     function wave() {
       const step = len / spots.length, near = Math.max(58, step * 2.6), more = Math.max(0.35, Math.min(1.1, step / 22)), part = step < 21 ? 0.6 : 0;
-      spots.forEach((s, i) => { const f = at < 0 ? 0 : Math.exp(-(((s.y - at) / near) ** 2)) * grown; s.el.style.transform = `translate(${(-34 * f).toFixed(2)}px,${((s.y - at) * f * part).toFixed(2)}px) scale(${(SMALL * (1 + more * f)).toFixed(3)})`; s.el.style.opacity = step < 12.5 && i % 2 ? Math.min(1, f * 3).toFixed(2) : ''; });   // so low that they would touch: every other letter waits until the finger is near
+      spots.forEach((s, i) => { const f = at < 0 ? 0 : Math.exp(-(((s.y - at) / near) ** 2)) * grown; s.el.style.transform = `translate(${(-34 * f).toFixed(2)}px,${((s.y - at) * f * part).toFixed(2)}px) scale(${(SMALL * (1 + more * f)).toFixed(3)})`; s.el.style.opacity = step < 12.5 && i % 2 ? Math.max(0, Math.min(1, f * 5 - 2)).toFixed(2) : ''; });   // so low that they would touch: every other letter waits until the finger is near
       if (rail.firstChild) rail.firstChild.style.transform = `translateY(${at}px)`;
     }
     function tick() {
