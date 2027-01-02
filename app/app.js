@@ -980,10 +980,14 @@
     }
     fan.addEventListener('click', e => { const b = e.target.closest('.plate'); if (b && !b.inert && fan.classList.contains('set')) { e.stopPropagation(); choose(b); } });
     // A second finger takes it all back. A touch beside the names that stayed open closes them, and does nothing else.
+    // Its click would reach the row behind the names, which can be tapped again by then, so that click is taken away. The close button still works.
+    let spent = false;
     d.addEventListener('pointerdown', e => {
-      if (finger !== null && e.pointerId !== finger) { e.stopPropagation(); return shut(); }
-      if (fan.classList.contains('set') && !e.target.closest('.fan, .rail')) shut();
+      spent = false;
+      if (finger !== null && e.pointerId !== finger) { spent = true; e.stopPropagation(); return shut(); }
+      if (fan.classList.contains('set') && !e.target.closest('.fan, .rail')) { spent = !e.target.closest('button'); shut(); }
     }, true);
+    for (const k of ['mousedown', 'click']) d.addEventListener(k, e => { if (spent && e.detail) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
     addEventListener('resize', function again() { if (!d.isConnected) return removeEventListener('resize', again); if (finger !== null || fan.children.length) shut(0); requestAnimationFrame(lay); });
     // The first time, a wave runs down the letters.
     if (hint('slide')) setTimeout(() => { if (finger === null && d.open) spots.forEach((s, i) => move(s.el, [{}, { transform: `translate(-26px,0) scale(${SMALL * 1.7})`, color: 'var(--flag)' }, {}], 620, 'ease-in-out', { delay: i * 34 })); }, 620);

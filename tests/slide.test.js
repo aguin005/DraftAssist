@@ -2,7 +2,8 @@
 const { test, assert, skip, phone, now } = require('./phone.js');
 
 // A real draft, picked up to the given pick, then the sheet that logs the next one.
-const logging = async (p, upto = 30, slot = 6) => { await p.evaluate(([n, slot]) => { DA.seed(3); DA.start('real', slot); while (DA.current() < n || DA.myTurn()) DA.myTurn() ? DA.pick(DA.advise(1)[0].p.id) : DA.auto(); }, [upto, slot]); await p.waitForTimeout(100); await p.evaluate(() => { const s = document.querySelector('#shut'); if (s) s.click(); document.querySelector('#log').click(); }); await p.waitForTimeout(200); };
+// The team that is up gets its sheet. One that just opened takes no taps at all, which would hide a pick by accident, so wait that out.
+const logging = async (p, upto = 30, slot = 6) => { await p.evaluate(([n, slot]) => { DA.seed(3); DA.start('real', slot); while (DA.current() < n || DA.myTurn()) DA.myTurn() ? DA.pick(DA.advise(1)[0].p.id) : DA.auto(); }, [upto, slot]); await p.waitForTimeout(100); await p.evaluate(() => { const s = document.querySelector('#shut'); if (s) s.click(); document.querySelector('#log').click(); }); await p.waitForTimeout(600); };
 const letter = (p, k) => p.evaluate(k => { const r = document.querySelector('.rail'), s = [...r.querySelectorAll('span')].find(s => s.textContent === k), b = r.getBoundingClientRect(); return [b.right - 10, b.top + parseFloat(s.style.top)]; }, k);
 const plate = (p, i) => p.evaluate(i => { const b = document.querySelectorAll('.fan .plate')[i].getBoundingClientRect(); return [b.left + b.width * 0.7, b.top + b.height / 2]; }, i);
 const fan = p => p.evaluate(() => [...document.querySelectorAll('.fan .plate')].map(b => b.dataset.id));
@@ -39,11 +40,27 @@ test('Letting go beside the names, a call, a second finger or a turned phone log
 
 test('Let go on a letter and the names wait for a tap, a touch beside them only closes them', { skip }, async t => {
   const p = await phone(t); await logging(p); const n = await now(p), at = await letter(p, 'S');
-  await p.finger.down(...at); await p.waitForTimeout(40); await p.finger.up(); assert.ok((await fan(p)).length > 0);
-  await p.touchscreen.tap(...await p.evaluate(() => { const b = [...document.querySelectorAll('.list .row')].map(b => b.getBoundingClientRect()), f = [...document.querySelectorAll('.fan .plate')].map(b => b.getBoundingClientRect()), r = b.find(r => r.top > 200 && r.bottom < 800 && !f.some(f => f.top < r.bottom && f.bottom > r.top)); return [120, r.top + r.height / 2]; }));
-  await p.waitForTimeout(60); assert.equal(await now(p), n); assert.equal((await fan(p)).length, 0);
-  await p.finger.down(...at); await p.waitForTimeout(40); await p.finger.up(); const id = (await fan(p))[2]; await p.touchscreen.tap(...await plate(p, 2)); await p.waitForTimeout(60);
+  const open = async () => { await p.finger.down(...at); await p.waitForTimeout(40); await p.finger.up(); assert.ok((await fan(p)).length > 0); };
+  const beside = () => p.evaluate(() => { const b = [...document.querySelectorAll('.list .row')].map(b => b.getBoundingClientRect()), f = [...document.querySelectorAll('.fan .plate')].map(b => b.getBoundingClientRect()), r = b.find(r => r.top > 200 && r.bottom < 800 && !f.some(f => f.top < r.bottom && f.bottom > r.top)); return [120, r.top + r.height / 2]; });
+  for (const hold of [0, 200]) {
+    await open(); await p.finger.down(...await beside()); await p.waitForTimeout(hold); await p.finger.up();
+    await p.waitForTimeout(60); assert.equal(await now(p), n); assert.equal((await fan(p)).length, 0);
+  }
+  await open(); await p.mouse.click(...await beside()); await p.waitForTimeout(60); assert.equal(await now(p), n); assert.equal((await fan(p)).length, 0);
+  await open(); await p.touchscreen.tap(...await p.evaluate(() => { const b = document.querySelector('dialog.sheet .q').getBoundingClientRect(); return [b.left + 60, b.top + b.height / 2]; })); await p.waitForTimeout(60);
+  assert.ok(!await p.evaluate(() => document.activeElement.matches('.q')), 'the keyboard stays away'); assert.equal((await fan(p)).length, 0);
+  await open(); const id = (await fan(p))[2]; await p.touchscreen.tap(...await plate(p, 2)); await p.waitForTimeout(60);
   assert.equal(await now(p), n + 1); assert.ok(await p.evaluate(id => DA.taken().has(id), id));
+  // The next plain tap in the list counts again.
+  await p.waitForTimeout(700); const [row, where] = await p.evaluate(() => { const b = document.querySelector('.list .row[data-id]'), r = b.getBoundingClientRect(); return [b.dataset.id, [r.left + 60, r.top + r.height / 2]]; });
+  await p.touchscreen.tap(...where); await p.waitForTimeout(60); assert.equal(await now(p), n + 2); assert.ok(await p.evaluate(id => DA.taken().has(id), row));
+});
+
+test('The close button works while the names stand open', { skip }, async t => {
+  const p = await phone(t); await logging(p); const n = await now(p);
+  await p.finger.down(...await letter(p, 'S')); await p.waitForTimeout(40); await p.finger.up(); assert.ok((await fan(p)).length > 0);
+  await p.touchscreen.tap(...await p.evaluate(() => { const r = document.querySelector('dialog.sheet button[data-x]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })); await p.waitForTimeout(500);
+  assert.ok(!await p.evaluate(() => document.querySelector('dialog.sheet[open]'))); assert.equal(await now(p), n);
 });
 
 for (const [w, h] of [[320, 560], [375, 553], [844, 390]]) test(`Every letter and every name can be hit at ${w} by ${h}`, { skip }, async t => {
